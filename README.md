@@ -14,6 +14,7 @@ C++ libraries follow OpenUSD-style layering: `tf`, `gf`, `vt`, `ar`, `sdf`, `pcp
 | --- | --- |
 | Feature map vs OpenUSD | [docs/openusd-map.md](docs/openusd-map.md) |
 | Parity baseline and fixture corpus | [docs/openusd-parity-matrix.md](docs/openusd-parity-matrix.md) |
+| Long-running parity roadmap and target | [docs/parity-roadmap.md](docs/parity-roadmap.md) |
 | Repo / CMake / out-of-scope | [docs/openusd-repo-alignment.md](docs/openusd-repo-alignment.md) |
 | Embedding, `find_package`, pkg-config | [docs/engine-integration.md](docs/engine-integration.md) |
 | Frozen engine contract | [docs/engine-supported-subset.md](docs/engine-supported-subset.md) |

@@ -2,6 +2,8 @@
 
 This file is the repo-owned parity baseline for FreeUSD. It records what "parity" means today, which fixtures anchor that claim, and what must be true before later roadmap slices are considered complete.
 
+The parity target (AOUSD Core Specification 1.0 plus OpenUSD v26.11 schemas), work order, and per-module checklist live in [parity-roadmap.md](parity-roadmap.md).
+
 Status vocabulary:
 
 - `implemented`: exercised in tests and intended as part of the current supported subset.
