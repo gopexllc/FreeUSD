@@ -48,6 +48,8 @@ Status vocabulary:
   Composed prim `kind` and `active` through `references`, `payloads`, and `inherits` (`parity_kind_active_ref.usda`, `parity_kind_active_payload.usda`).
 - `tests/fixtures/parity_kind_active_specializes.usda`
   Composed prim `kind` and `active` through `specializes` from a `class` prim.
+- `tests/fixtures/parity_crate_all_types.usdc`
+  Spec-conformant crate file covering every value type, written by `tests/usdc_crate_test.cpp` (byte-stable writer anchor; regenerate with `FREEUSD_REGENERATE_FIXTURES=1`).
 - `tests/fixtures/parity_tables.usdc`
 - `tests/fixtures/parity_tables_zlib.usdc`
   Same typed `VALUES` rows as `parity_tables.usdc` with a fixture zlib wrapper (`FUSDZC`) on the `VALUES` section (regenerate with `scripts/gen_parity_compressed_usdc.py`).
@@ -124,7 +126,8 @@ Status vocabulary:
 - `implemented`: USDA load/save, typed scalar/vector/quaternion/matrix values (including `vector3f` tuple literals and `bool` attributes with `true`/`false` or `0`/`1` literals), layer metadata, references/payload/inherits/specializes storage, relationship targets, and time-sample evaluation.
 - `partial`: USDC bootstrap parsing, TOC parsing, raw section-payload reads, validated `TOKENS` / `STRINGS` / `PATHS` / `FIELDS` / `FIELDSETS` / `SPECS` / `VALUES` table decode on `parity_tables.usdc` (fixture typed kinds through `TokenIndexArray` (19); see zlib/lz4 wrapper rows below), and a narrow embedded-`USDA` stage-open fallback are available in C++; the C ABI follows the same validated open/query slice (`freeusd_read_usdc_typed_values_table_from_path_utf8`).
 - `partial`: fixture zlib (`FUSDZC`) and LZ4 block (`FUSDZL`) decompression for wrapped section payloads (`parity_tables_zlib.usdc`, `parity_tables_lz4.usdc`; see `docs/usdc-fixture-compression.md`); `FloatArray` (12), `DoubleArray` (13), `Vec2f` (14), `Vec4f` (15), `Vec2d` (16), `Quatf` (17), `Quatd` (18), and `TokenIndexArray` (19) typed kinds on `parity_tables.usdc`; C ABI `freeusd_read_usdc_usda_section_from_path_utf8` for embedded layer text (including zlib- and LZ4-wrapped `USDA` on `parity_embedded_scene_zlib.usdc` / `parity_embedded_scene_lz4.usdc`).
-- `planned`: production USDC compression beyond the fixture wrapper, broader production value kinds, and full embedded-`USDA` scene bridge.
+- `implemented`: spec-conformant USDC read and write in `freeusd::usdc` (crate 0.7.0 to 0.12.0 read, 0.8.0 to 0.12.0 write; LZ4 and integer compression; every value type in the Core Specification type table), anchored by `parity_crate_all_types.usdc` and `tests/usdc_crate_test.cpp`, with optional OpenUSD interoperability checks in `scripts/usdc_openusd_conformance.py`. See [usdc-crate.md](usdc-crate.md).
+- `planned`: bridging decoded crate documents into `sdf::Layer` / `usd::Stage`, C ABI and bindings for `freeusd::usdc`, and spline knot decoding.
 
 ### Composition Semantics
 

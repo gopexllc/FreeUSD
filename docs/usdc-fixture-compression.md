@@ -1,6 +1,6 @@
 # USDC fixture compression (clean-room)
 
-FreeUSD does **not** implement Pixar production USDC compression. For tests and incremental parity, crate **section payloads** may use repo-owned wrappers documented here.
+These wrappers predate the spec-conformant reader and writer in `freeusd::usdc` ([usdc-crate.md](usdc-crate.md)), which implements real crate compression. For tests and incremental parity, crate **section payloads** may use repo-owned wrappers documented here.
 
 ## Shared prefix
 

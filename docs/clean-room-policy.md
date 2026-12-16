@@ -16,6 +16,7 @@ FreeUSD tracks OpenUSD's public file formats, concepts, and library boundaries w
 - repo-owned tests and fixtures
 - generated token/schema data sourced from published `generatedSchema.usda` inputs already documented in this repository
 - clean-room notes that describe expected behavior without copying implementation text
+- output of released OpenUSD binaries (for example the `usd-core` package) used as an external program to author or read test files, never checked in (see `scripts/usdc_openusd_conformance.py`)
 
 ## Contribution Rules
 
