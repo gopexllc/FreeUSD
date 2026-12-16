@@ -44,6 +44,7 @@ The specification text leaves some details open, and in a few places files writt
 | Non-inlined `asset` | Index into `STRINGS` | Same; inlined assets index `TOKENS`. |
 | `pathExpression` | Same as asset | Not inlined; stored at an offset as a `STRINGS` index. |
 | Token 0 | Must exist and stay unreferenced | Writers store `";-)"`; FreeUSD does the same. |
+| Empty path | Not described | References without a prim path use a path index that has no entry in the path tree, so the PATHS path count can exceed the encoded entry count. Unvisited indices read as the empty path. |
 
 ## Validation
 

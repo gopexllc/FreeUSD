@@ -16,6 +16,10 @@ Checks, for each generated case:
   2. write: FreeUSD re-encodes the file, OpenUSD must read back an identical layer.
   3. usda:  FreeUSD converts the file to USDA text, OpenUSD must parse an identical layer
             (splines are not expressible in FreeUSD's USDA output yet and are skipped).
+  4. corpus (every tests/fixtures/*.usda that OpenUSD accepts):
+       import:  OpenUSD converts the text to .usdc; FreeUSD's own USDA import of the text must
+                hold the same specs, fields and values (freeusd_usdcdump --compare).
+       convert: FreeUSD converts the text to .usdc; OpenUSD must read an identical layer.
 """
 import json, math, subprocess, sys, os, random, tempfile, difflib
 from pxr import Sdf, Gf, Vt, Usd, Ts
@@ -219,6 +223,29 @@ def usda_check(fn):
     except Exception as e: return [f'OpenUSD could not parse FreeUSD USDA: {str(e)[:300]}']
     b=l.ExportToString()
     return [] if a==b else [''.join(list(difflib.unified_diff(a.splitlines(1),b.splitlines(1)))[:40])]
+def corpus_check(fixtures_dir):
+    import glob
+    bad=0; n=0; rejected=0
+    for src in sorted(glob.glob(os.path.join(fixtures_dir,'*.usda'))):
+        name=os.path.basename(src)[:-5]
+        try: layer=Sdf.Layer.FindOrOpen(src)
+        except Exception: layer=None
+        if layer is None: rejected+=1; continue
+        n+=1
+        ref=f'{OUT}/corpus_{name}.usdc'; layer.Export(ref)
+        errs=[]
+        r=subprocess.run([DUMP,'--compare',src,ref],capture_output=True,text=True)
+        if r.returncode: errs.append('import: '+(r.stdout+r.stderr).strip()[:300])
+        mine=f'{OUT}/corpus_{name}_freeusd.usdc'
+        r=subprocess.run([DUMP,'--from-usda',src,mine],capture_output=True,text=True)
+        if r.returncode: errs.append('convert failed: '+r.stderr.strip()[:300])
+        else:
+            a=layer.ExportToString(); b=Sdf.Layer.OpenAsAnonymous(mine)
+            if b is None or b.ExportToString()!=a: errs.append('convert: OpenUSD reads a different layer')
+        if errs:
+            bad+=1; print(f'corpus {name}:'); [print('   ',e) for e in errs]
+    print(f'corpus: {n-bad}/{n} fixtures match ({rejected} rejected by OpenUSD as non-standard USDA, skipped)')
+    return bad
 if __name__=='__main__':
     bad=0
     cases=[('types',case_types),('meta',case_meta),('wide50',lambda:case_wide(50)),('wide2000',lambda:case_wide(2000)),('spline',case_spline)]
@@ -231,4 +258,6 @@ if __name__=='__main__':
         print(f'{name}: read {"OK" if not errs else f"{len(errs)} mismatches"}, write {"OK" if not werrs else "FAILED"}, usda {"OK" if not uerrs else "FAILED"}')
         bad+=len(errs)+len(werrs)+len(uerrs)
         for e in (errs+werrs+uerrs)[:15]: print('   ',e)
+    here=os.path.dirname(os.path.abspath(__file__))
+    bad+=corpus_check(os.path.join(here,'..','tests','fixtures'))
     sys.exit(1 if bad else 0)

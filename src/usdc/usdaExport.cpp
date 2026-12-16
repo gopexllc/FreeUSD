@@ -134,6 +134,7 @@ std::string dictionary_text(const Dictionary* d, int depth);
 std::string reference_text(const Reference& r, bool is_payload, int depth);
 
 std::string value_text(const Value& v, int depth) {
+  if (v.type == ValueType::Permission && !v.ints.empty()) return v.ints[0] ? "private" : "public";
   const StorageKind sk = ValueTypeStorage(v.type);
   if (sk != StorageKind::Composite && sk != StorageKind::None) {
     const std::size_t n = v.ElementCount();
@@ -223,6 +224,9 @@ class Exporter {
     os_ << "#usda 1.0\n";
     const Spec* root = Find("/");
     if (root) LayerMetadata(*root);
+    if (const Value* order = root ? root->FindField("primOrder") : nullptr) {
+      os_ << "\nreorder rootPrims = " << NameListText(order->strings) << "\n";
+    }
     const Value* children = root ? root->FindField("primChildren") : nullptr;
     for (const auto& name : Ordered(children, "/", SpecForm::Prim)) {
       os_ << "\n";
@@ -273,7 +277,7 @@ class Exporter {
     const Value* offs = root.FindField("subLayerOffsets");
     for (const auto& f : root.fields) {
       const std::string& n = f.name;
-      if (n == "primChildren" || n == "subLayerOffsets") continue;
+      if (n == "primChildren" || n == "subLayerOffsets" || n == "primOrder") continue;
       if (n == "comment") {
         if (!f.value.strings.empty()) lines.push_back(quoted(f.value.strings[0]));
         continue;
@@ -399,7 +403,13 @@ class Exporter {
 
   static bool IsPrimStructural(const std::string& n) {
     return n == "specifier" || n == "typeName" || n == "primChildren" || n == "properties" ||
-           n == "variantChildren" || n == "variantSetChildren";
+           n == "variantChildren" || n == "variantSetChildren" || n == "primOrder" || n == "propertyOrder";
+  }
+
+  static std::string NameListText(const std::vector<std::string>& names) {
+    std::vector<std::string> q;
+    for (const auto& n : names) q.push_back(quoted(n));
+    return list(q);
   }
 
   void Prim(const std::string& p, const std::string& name, int depth) {
@@ -436,6 +446,12 @@ class Exporter {
       if (std::find(prop_names.begin(), prop_names.end(), extra) == prop_names.end()) prop_names.push_back(extra);
     }
     for (const auto& n : prop_names) Property(p + "." + n, n, depth + 1);
+    if (const Value* po = spec ? spec->FindField("propertyOrder") : nullptr) {
+      os_ << indent(depth + 1) << "reorder properties = " << NameListText(po->strings) << "\n";
+    }
+    if (const Value* no = spec ? spec->FindField("primOrder") : nullptr) {
+      os_ << indent(depth + 1) << "reorder nameChildren = " << NameListText(no->strings) << "\n";
+    }
     const Value* kids = spec ? spec->FindField("primChildren") : nullptr;
     const auto child_names = Ordered(kids, p, SpecForm::Prim);
     for (std::size_t i = 0; i < child_names.size(); ++i) {

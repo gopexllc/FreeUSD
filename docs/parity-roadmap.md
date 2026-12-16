@@ -42,14 +42,16 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | --- | --- | --- |
 | Data types | Full scalar / vector / matrix / quaternion / half / array value set per the spec's data type tables | partial |
 | Data types | Dictionaries, list ops of every element type, `timecode`, `opaque`, `pathExpression` | missing |
-| USDA | Full grammar round-trip (all metadata, list ops, variants, splines placeholder) | partial |
-| USDA | Parser gaps found by crate export: reference list items with multi-line layer offset blocks, relationship targets to variant paths, `quath` tuple literals, `over` prims nested in variant bodies | missing |
+| USDA | Full grammar import into the layer document model (all metadata, list ops, references with parameters, variants, relocates, reorder statements, relative paths) and export back, lossless with USDC | implemented (see [usda-import.md](usda-import.md)); spline bodies parsed but not stored |
+| USDA | `sdf::Layer` / `usd::Stage` load through the new importer instead of the legacy subset parser | missing |
+| USDA | Legacy subset parser gaps (reference parameters, variant-path targets, `quath` tuples, prims nested in variants) | resolved by the importer; closes when `sdf::Layer` switches to it |
 | USDC | Bootstrap and TOC as specified (version handling, section table) | implemented |
 | USDC | Spec-conformant `TOKENS` / `STRINGS` / `FIELDS` / `FIELDSETS` / `PATHS` / `SPECS` encodings, including integer and LZ4 compression | implemented |
 | USDC | Value representation: inlined values, arrays, compressed arrays, dictionaries, list ops, time samples | implemented (splines kept as raw bytes) |
 | USDC | Crate writer with byte-stable output | implemented |
 | USDC | Open `.usdc` through `sdf::Layer` / `usd::Stage` | implemented |
-| USDC | Save layers as `.usdc`; USDA to USDC and back round-trip tests | missing |
+| USDC | USDA to USDC and back, lossless (`freeusd_usdcdump --from-usda` / `--usda`), checked against OpenUSD on 40 fixtures | implemented |
+| USDC | Save `sdf::Layer` edits as `.usdc` | missing |
 | USDZ | Package read (zip layout, alignment, first-layer rule) and write; open `.usdz` through `usd::Stage` | implemented (see [usdz-package.md](usdz-package.md)) |
 | USDZ | Package-relative asset paths (`pkg.usdz[inner/file]`) through the resolver | missing |
 | Asset resolution | Resolver contexts, anchored paths, package-relative paths | partial |

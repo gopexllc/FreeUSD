@@ -296,6 +296,13 @@ class Writer {
   std::int64_t PathIndex(const std::string& path) {
     auto it = path_index_.find(path);
     if (it != path_index_.end()) return it->second;
+    if (path.empty()) {
+      // The empty path gets an index but no entry in the path tree (as in production files).
+      const auto idx = static_cast<std::int64_t>(path_order_.size());
+      path_index_.emplace("", idx);
+      path_order_.push_back("");
+      return idx;
+    }
     if (path == "/") {
       path_index_.emplace("/", 0);
       path_order_.push_back("/");
@@ -315,7 +322,9 @@ class Writer {
       }
       cur = next;
     }
-    return path_index_.at(path);
+    // A path that only splits after normalization (e.g. "/A//B") is not canonical: refuse it.
+    auto done = path_index_.find(path);
+    return done == path_index_.end() ? -1 : done->second;
   }
 
   std::uint32_t FieldIndex(std::uint32_t name, std::uint64_t rep) {
@@ -671,9 +680,9 @@ class Writer {
 
   bool WriteReference(const Reference& r, bool with_custom_data) {
     U32(StringIdx(r.asset_path));
-    const std::int64_t p = PathIndex(r.prim_path.empty() ? "/" : r.prim_path);
+    const std::int64_t p = PathIndex(r.prim_path);
     if (p < 0) return Bad("invalid reference prim path '" + r.prim_path + "'");
-    U32(static_cast<std::uint32_t>(r.prim_path.empty() ? PathIndex("/") : p));
+    U32(static_cast<std::uint32_t>(p));
     F64(r.layer_offset.offset);
     F64(r.layer_offset.scale);
     if (with_custom_data) return WriteDictionary(r.custom_data.get());

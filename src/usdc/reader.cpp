@@ -223,7 +223,9 @@ class Reader {
         !CompressedInts(&pos, n, 4, &jumps)) {
       return false;
     }
-    if (npaths > nencoded) return Fail("PATHS count exceeds encoded entries");
+    // npaths may exceed nencoded: the empty path (used by references without a prim path)
+    // has an index but no tree entry, so unvisited indices stay empty.
+    if (npaths > limits_.max_elements || npaths > nencoded + 1024) return Fail("PATHS count too large");
     doc_->paths.assign(static_cast<std::size_t>(npaths), std::string());
     if (n == 0) return true;
     struct Work {

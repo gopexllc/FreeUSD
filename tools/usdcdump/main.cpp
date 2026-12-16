@@ -5,6 +5,8 @@
 //   freeusd_usdcdump --json file.usdc   JSON dump (used by conformance scripts)
 //   freeusd_usdcdump --rewrite in.usdc out.usdc   decode and re-encode with the FreeUSD writer
 //   freeusd_usdcdump --usda file.usdc   convert to USDA text
+//   freeusd_usdcdump --from-usda in.usda out.usdc   parse USDA and write a crate
+//   freeusd_usdcdump --compare a b   compare two layers (.usda or .usdc) spec by spec
 
 #include <cmath>
 #include <cstdio>
@@ -13,6 +15,7 @@
 
 #include "freeusd/usdc/reader.hpp"
 #include "freeusd/usdc/usdaExport.hpp"
+#include "freeusd/usdc/usdaImport.hpp"
 #include "freeusd/usdc/writer.hpp"
 
 namespace {
@@ -152,7 +155,45 @@ void json_value(std::ostringstream& os, const Value& v) {
 
 }  // namespace
 
+bool LoadAny(const std::string& path, freeusd::usdc::CrateDocument* doc) {
+  std::string err;
+  if (path.size() > 5 && path.compare(path.size() - 5, 5, ".usda") == 0) {
+    freeusd::usdc::UsdaImportError e;
+    if (!freeusd::usdc::ImportUsdaFile(path, doc, &e)) {
+      std::fprintf(stderr, "%s:%zu:%zu: %s\n", path.c_str(), e.line, e.column, e.message.c_str());
+      return false;
+    }
+    return true;
+  }
+  if (!freeusd::usdc::ReadCrateFile(path, doc, &err)) {
+    std::fprintf(stderr, "%s\n", err.c_str());
+    return false;
+  }
+  return true;
+}
+
 int main(int argc, char** argv) {
+  if (argc == 4 && std::string(argv[1]) == "--from-usda") {
+    freeusd::usdc::CrateDocument doc;
+    std::string err;
+    if (!LoadAny(argv[2], &doc)) return 1;
+    if (!freeusd::usdc::WriteCrateFile(doc, argv[3], &err)) {
+      std::fprintf(stderr, "%s\n", err.c_str());
+      return 1;
+    }
+    return 0;
+  }
+  if (argc == 4 && std::string(argv[1]) == "--compare") {
+    freeusd::usdc::CrateDocument a, b;
+    if (!LoadAny(argv[2], &a) || !LoadAny(argv[3], &b)) return 1;
+    std::string diff;
+    if (!freeusd::usdc::DocumentsEquivalent(a, b, &diff)) {
+      std::printf("DIFFERENT: %s\n", diff.c_str());
+      return 3;
+    }
+    std::printf("EQUIVALENT\n");
+    return 0;
+  }
   if (argc == 4 && std::string(argv[1]) == "--rewrite") {
     freeusd::usdc::CrateDocument doc;
     std::string err;
