@@ -1,6 +1,6 @@
 /**
  * @file freeusd.h
- * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-License-Identifier: MIT
  *
  * @brief Stable C ABI for FreeUSD (implemented in C++; no OpenUSD/Pixar code).
  *

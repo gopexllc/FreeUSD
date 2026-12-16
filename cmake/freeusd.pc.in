@@ -4,7 +4,7 @@ libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
 includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
 
 Name: FreeUSD
-Description: GPL-3.0-or-later USD-shaped scene libraries (clean-room)
+Description: MIT-licensed USD-shaped scene libraries (clean-room)
 Version: @PROJECT_VERSION@
 Requires:
 Libs: -L${libdir} @FREEUSD_PC_LINK_WRAP_START@@FREEUSD_PC_ARCHIVE_LIBS@ @FREEUSD_PC_LINK_WRAP_END@

@@ -1,7 +1,7 @@
 {
   "name": "freeusd-native-d",
   "description": "Clean-room native D USD-shaped scene core slice.",
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "targetType": "library",
   "sourcePaths": ["source"]
 }

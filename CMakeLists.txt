@@ -751,7 +751,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/freeusd.pc" DESTINATION "${CMAKE_INST
 # Binary archives (run from build dir after configure: cpack [-G TGZ]).
 set(CPACK_PACKAGE_NAME "FreeUSD")
 set(CPACK_PACKAGE_VENDOR "FreeUSD")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "GPL-3.0-or-later USD-shaped scene libraries (clean-room)")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "MIT-licensed USD-shaped scene libraries (clean-room)")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_LIST_DIR}/LICENSE")
 set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_LIST_DIR}/README.md")

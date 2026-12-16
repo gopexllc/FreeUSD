@@ -1,7 +1,7 @@
 {
   "name": "freeusd-d",
   "description": "D bindings for the stable FreeUSD C ABI.",
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "targetType": "library",
   "sourcePaths": ["source"],
   "lflags-linux": [
