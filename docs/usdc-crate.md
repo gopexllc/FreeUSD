@@ -24,7 +24,11 @@ for (const auto& spec : doc.specs) { /* spec.path, spec.form, spec.fields */ }
 freeusd::usdc::WriteCrateFile(doc, "copy.usdc", &err);
 ```
 
-`freeusd_usdcdump` prints a document (`--json` for machine-readable output, `--rewrite in out` to decode and re-encode).
+`freeusd_usdcdump` prints a document (`--json` for machine-readable output, `--rewrite in out` to decode and re-encode, `--usda file` to convert to USDA text).
+
+## Opening `.usdc` Scenes
+
+`io::usda::LoadFromFile`, and therefore `usd::Stage::OpenFromRootFile` and sublayer loading, detect the `PXR-USDC` header, decode the file with `freeusd::usdc`, render it as USDA with `freeusd::usdc::ExportToUsda` (`include/freeusd/usdc/usdaExport.hpp`), and load that text. `.usdc` and `.usda` layers therefore share one layer-building and composition path, and can be mixed in one layer stack. Older repo fixtures that use the synthetic layout with an embedded `USDA` section still open through the previous bridge.
 
 ## Observed Details
 
@@ -44,12 +48,14 @@ The specification text leaves some details open, and in a few places files writt
 ## Validation
 
 - `tests/usdc_crate_test.cpp` (ctest `freeusd_usdc_crate_test`): LZ4 and integer codec round trips (including the specification's integer example), a document covering every value type written and read back, byte-stable output against `tests/fixtures/parity_crate_all_types.usdc`, and truncation and corruption robustness. Regenerate the fixture with `FREEUSD_REGENERATE_FIXTURES=1` after an intended writer change.
-- `scripts/usdc_openusd_conformance.py` (optional, not run in CI): uses the `usd-core` package as an external program to author files that FreeUSD must decode field for field, and to read FreeUSD-written files back. Last run: OpenUSD 26.11, all cases pass in both directions.
+- `tests/usdc_stage_test.cpp` (ctest `freeusd_usdc_stage_test`): opens `parity_crate_scene.usdc` (with the crate sublayer `parity_crate_scene_sub.usdc`) through `usd::Stage` and checks default prim, sublayer stacking and strength, time-sample interpolation, relationships and `usdGeom::Mesh` points.
+- `scripts/usdc_openusd_conformance.py` (optional, not run in CI): uses the `usd-core` package as an external program to author files that FreeUSD must decode field for field, to read FreeUSD-written files back, and to parse FreeUSD's USDA conversion. Last run: OpenUSD 26.11, all cases pass all three checks.
 - The reader was fuzzed with mutated files under AddressSanitizer and UndefinedBehaviorSanitizer without findings. Untrusted counts are bounded by `ReadLimits` and by the bytes actually present.
 
 ## Not Yet Done
 
-- Bridging a decoded crate document into `sdf::Layer` and `usd::Stage` so `.usdc` scenes open like `.usda` ones.
+- Writing `sdf::Layer` / `usd::Stage` content to `.usdc` (the writer takes a `CrateDocument`; a layer-to-document bridge is next).
+- A direct crate-to-layer path without the USDA text step, for large scenes.
 - C ABI and language bindings for `freeusd::usdc`.
 - Spline knot decoding and encoding.
 - Big-endian hosts (the reader assumes a little-endian host, like all common targets today).

@@ -4,6 +4,7 @@
 //   freeusd_usdcdump file.usdc          human-readable dump
 //   freeusd_usdcdump --json file.usdc   JSON dump (used by conformance scripts)
 //   freeusd_usdcdump --rewrite in.usdc out.usdc   decode and re-encode with the FreeUSD writer
+//   freeusd_usdcdump --usda file.usdc   convert to USDA text
 
 #include <cmath>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <string>
 
 #include "freeusd/usdc/reader.hpp"
+#include "freeusd/usdc/usdaExport.hpp"
 #include "freeusd/usdc/writer.hpp"
 
 namespace {
@@ -158,6 +160,16 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "%s\n", err.c_str());
       return 1;
     }
+    return 0;
+  }
+  if (argc == 3 && std::string(argv[1]) == "--usda") {
+    freeusd::usdc::CrateDocument doc;
+    std::string err;
+    if (!freeusd::usdc::ReadCrateFile(argv[2], &doc, &err)) {
+      std::fprintf(stderr, "%s\n", err.c_str());
+      return 1;
+    }
+    std::fputs(freeusd::usdc::ExportToUsda(doc).c_str(), stdout);
     return 0;
   }
   bool json = false;

@@ -85,6 +85,11 @@ if(FREEUSD_BUILD_TESTS)
   target_compile_definitions(
     freeusd_usdc_crate_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
 
+  add_executable(freeusd_usdc_stage_test tests/usdc_stage_test.cpp)
+  target_link_libraries(freeusd_usdc_stage_test PRIVATE freeusd::usd freeusd::usdGeom freeusd::usdc)
+  target_compile_definitions(
+    freeusd_usdc_stage_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+
   add_executable(freeusd_usdc_values_test tests/usdc_values_test.cpp)
   target_link_libraries(freeusd_usdc_values_test PRIVATE freeusd::usd)
   target_compile_definitions(
@@ -268,6 +273,7 @@ if(FREEUSD_BUILD_TESTS)
   add_test(NAME freeusd_usdc_fieldsets_test COMMAND freeusd_usdc_fieldsets_test)
   add_test(NAME freeusd_usdc_values_test COMMAND freeusd_usdc_values_test)
   add_test(NAME freeusd_usdc_crate_test COMMAND freeusd_usdc_crate_test)
+  add_test(NAME freeusd_usdc_stage_test COMMAND freeusd_usdc_stage_test)
   add_test(NAME freeusd_usd_geom_mesh_test COMMAND freeusd_usd_geom_mesh_test)
   add_test(NAME freeusd_usd_geom_boundable_mesh_test COMMAND freeusd_usd_geom_boundable_mesh_test)
   add_test(NAME freeusd_usd_skel_smoke_test COMMAND freeusd_usd_skel_smoke_test)
@@ -490,6 +496,7 @@ if(FREEUSD_BUILD_TESTS)
     freeusd_usdc_fieldsets_test
     freeusd_usdc_values_test
     freeusd_usdc_crate_test
+    freeusd_usdc_stage_test
     freeusd_usd_geom_mesh_test
     freeusd_usd_geom_boundable_mesh_test
     freeusd_usd_lux_sphere_light_test

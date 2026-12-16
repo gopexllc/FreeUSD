@@ -14,6 +14,8 @@ Usage:
 Checks, for each generated case:
   1. read:  OpenUSD writes .usdc, FreeUSD decodes it, every field must match.
   2. write: FreeUSD re-encodes the file, OpenUSD must read back an identical layer.
+  3. usda:  FreeUSD converts the file to USDA text, OpenUSD must parse an identical layer
+            (splines are not expressible in FreeUSD's USDA output yet and are skipped).
 """
 import json, math, subprocess, sys, os, random, tempfile, difflib
 from pxr import Sdf, Gf, Vt, Usd, Ts
@@ -209,6 +211,14 @@ def rewrite_check(fn):
     if b is None: return ['OpenUSD could not open FreeUSD output']
     b=b.ExportToString()
     return [] if a==b else [''.join(list(difflib.unified_diff(a.splitlines(1),b.splitlines(1)))[:40])]
+def usda_check(fn):
+    txt=subprocess.run([DUMP,'--usda',fn],capture_output=True,text=True)
+    if txt.returncode: return [f'usda export failed: {txt.stderr.strip()}']
+    a=Sdf.Layer.OpenAsAnonymous(fn).ExportToString(); l=Sdf.Layer.CreateAnonymous('.usda')
+    try: l.ImportFromString(txt.stdout)
+    except Exception as e: return [f'OpenUSD could not parse FreeUSD USDA: {str(e)[:300]}']
+    b=l.ExportToString()
+    return [] if a==b else [''.join(list(difflib.unified_diff(a.splitlines(1),b.splitlines(1)))[:40])]
 if __name__=='__main__':
     bad=0
     cases=[('types',case_types),('meta',case_meta),('wide50',lambda:case_wide(50)),('wide2000',lambda:case_wide(2000)),('spline',case_spline)]
@@ -217,7 +227,8 @@ if __name__=='__main__':
         try: errs=compare(fn) if name!='spline' else []
         except subprocess.CalledProcessError as e: errs=[f'dump failed {e}']
         werrs=rewrite_check(fn)
-        print(f'{name}: read {"OK" if not errs else f"{len(errs)} mismatches"}, write {"OK" if not werrs else "FAILED"}')
-        bad+=len(errs)+len(werrs)
-        for e in (errs+werrs)[:15]: print('   ',e)
+        uerrs=usda_check(fn) if name!='spline' else []
+        print(f'{name}: read {"OK" if not errs else f"{len(errs)} mismatches"}, write {"OK" if not werrs else "FAILED"}, usda {"OK" if not uerrs else "FAILED"}')
+        bad+=len(errs)+len(werrs)+len(uerrs)
+        for e in (errs+werrs+uerrs)[:15]: print('   ',e)
     sys.exit(1 if bad else 0)

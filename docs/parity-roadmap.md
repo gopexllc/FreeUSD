@@ -47,7 +47,8 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | USDC | Spec-conformant `TOKENS` / `STRINGS` / `FIELDS` / `FIELDSETS` / `PATHS` / `SPECS` encodings, including integer and LZ4 compression | implemented |
 | USDC | Value representation: inlined values, arrays, compressed arrays, dictionaries, list ops, time samples | implemented (splines kept as raw bytes) |
 | USDC | Crate writer with byte-stable output | implemented |
-| USDC | Open `.usdc` through `sdf::Layer` / `usd::Stage`; USDA to USDC and back round-trip tests | missing |
+| USDC | Open `.usdc` through `sdf::Layer` / `usd::Stage` | implemented |
+| USDC | Save layers as `.usdc`; USDA to USDC and back round-trip tests | missing |
 | USDZ | Package read (zip layout, alignment, first-layer rule) and write | missing |
 | Asset resolution | Resolver contexts, anchored paths, package-relative paths | partial |
 | Composition | Prim index with correct strength ordering across local, inherits, variants, relocates, references, payloads, specializes | partial |

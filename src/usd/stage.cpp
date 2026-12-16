@@ -461,15 +461,20 @@ std::shared_ptr<Stage> Stage::OpenFromRootFile(const std::string& layer_path, Ro
   std::string embedded_usda;
   const freeusd::usd::crate::UsdFileKind kind = freeusd::usd::crate::DetectUsdFileKindFromPath(lp.string(), nullptr);
   if (kind == freeusd::usd::crate::UsdFileKind::UsdcCrate) {
-    std::string crate_err;
-    if (!freeusd::usd::crate::ReadUsdCrateUsdaSectionFromPath(lp.string(), embedded_usda, 8u * 1024u * 1024u, &crate_err)) {
-      if (err_detail) {
-        *err_detail = crate_err.empty() ? "USDC stage opening requires an embedded USDA section in this build"
-                                        : crate_err;
+    // Spec-conformant crate files decode through io::usda::LoadFromFile. Repo fixtures that
+    // use the older synthetic layout with an embedded USDA section still open via the bridge.
+    pr = freeusd::io::usda::LoadFromFile(lp.string(), root);
+    if (!pr.ok) {
+      std::string crate_err;
+      if (!freeusd::usd::crate::ReadUsdCrateUsdaSectionFromPath(lp.string(), embedded_usda, 8u * 1024u * 1024u,
+                                                                &crate_err)) {
+        if (err_detail) *err_detail = pr.message;
+        return {};
       }
-      return {};
+      root = freeusd::sdf::Layer::NewAnonymous(lp.filename().string());
+      root->SetIdentifier(lp.string());
+      pr = freeusd::io::usda::LoadFromString(embedded_usda, root);
     }
-    pr = freeusd::io::usda::LoadFromString(embedded_usda, root);
   } else {
     pr = freeusd::io::usda::LoadFromFile(lp.string(), root);
   }

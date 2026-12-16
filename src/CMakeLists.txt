@@ -43,17 +43,7 @@ add_library(freeusd::sdf ALIAS freeusd_sdf)
 target_include_directories(freeusd_sdf PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_sdf PUBLIC freeusd_tf freeusd_vt freeusd_build_settings)
 
-add_library(freeusd_io STATIC io/usda.cpp)
-add_library(freeusd::io ALIAS freeusd_io)
-target_include_directories(freeusd_io PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(freeusd_io PUBLIC freeusd_sdf freeusd_ar freeusd_build_settings)
-
-add_library(freeusd_pcp STATIC pcp/layerStack.cpp pcp/compose.cpp pcp/resolve.cpp)
-add_library(freeusd::pcp ALIAS freeusd_pcp)
-target_include_directories(freeusd_pcp PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(freeusd_pcp PUBLIC freeusd_sdf freeusd_build_settings)
-
-add_library(freeusd_usdc STATIC usdc/compression.cpp usdc/value.cpp usdc/reader.cpp usdc/writer.cpp)
+add_library(freeusd_usdc STATIC usdc/compression.cpp usdc/value.cpp usdc/reader.cpp usdc/writer.cpp usdc/usdaExport.cpp)
 add_library(freeusd::usdc ALIAS freeusd_usdc)
 target_include_directories(freeusd_usdc PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_usdc PUBLIC freeusd_build_settings)
@@ -61,6 +51,16 @@ set_target_properties(freeusd_usdc PROPERTIES EXPORT_NAME usdc)
 
 add_executable(freeusd_usdcdump "${PROJECT_SOURCE_DIR}/tools/usdcdump/main.cpp")
 target_link_libraries(freeusd_usdcdump PRIVATE freeusd_usdc)
+
+add_library(freeusd_io STATIC io/usda.cpp)
+add_library(freeusd::io ALIAS freeusd_io)
+target_include_directories(freeusd_io PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(freeusd_io PUBLIC freeusd_sdf freeusd_ar freeusd_usdc freeusd_build_settings)
+
+add_library(freeusd_pcp STATIC pcp/layerStack.cpp pcp/compose.cpp pcp/resolve.cpp)
+add_library(freeusd::pcp ALIAS freeusd_pcp)
+target_include_directories(freeusd_pcp PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(freeusd_pcp PUBLIC freeusd_sdf freeusd_build_settings)
 
 find_package(ZLIB REQUIRED)
 
