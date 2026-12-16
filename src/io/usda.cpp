@@ -27,6 +27,7 @@
 #include "freeusd/vt/value.hpp"
 #include "freeusd/usdc/reader.hpp"
 #include "freeusd/usdc/usdaExport.hpp"
+#include "freeusd/usdz/package.hpp"
 
 namespace freeusd::io::usda {
 namespace {
@@ -3376,7 +3377,21 @@ ParseResult LoadFromFile(const std::string& path, const std::shared_ptr<freeusd:
   in.seekg(0, std::ios::beg);
   std::ostringstream oss;
   oss << in.rdbuf();
-  const std::string bytes = oss.str();
+  std::string bytes = oss.str();
+  if (freeusd::usdz::Package::LooksLikePackage(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size())) {
+    // USDZ package: the first entry is the root layer (.usda or .usdc).
+    freeusd::usdz::Package pkg;
+    std::string err;
+    if (!pkg.Open(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size(), &err) || !pkg.RootLayer()) {
+      ParseResult r;
+      r.ok = false;
+      r.line = 0;
+      r.message = err.empty() ? std::string("USDZ package has no root layer") : err;
+      return r;
+    }
+    const auto root = pkg.Read(*pkg.RootLayer());
+    bytes.assign(root.begin(), root.end());
+  }
   const auto* data = reinterpret_cast<const std::uint8_t*>(bytes.data());
   if (freeusd::usdc::LooksLikeCrate(data, bytes.size())) {
     // Binary crate (.usdc / .usd): decode with the spec-conformant reader and load the

@@ -49,13 +49,19 @@ target_include_directories(freeusd_usdc PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}
 target_link_libraries(freeusd_usdc PUBLIC freeusd_build_settings)
 set_target_properties(freeusd_usdc PROPERTIES EXPORT_NAME usdc)
 
+add_library(freeusd_usdz STATIC usdz/package.cpp)
+add_library(freeusd::usdz ALIAS freeusd_usdz)
+target_include_directories(freeusd_usdz PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(freeusd_usdz PUBLIC freeusd_build_settings)
+set_target_properties(freeusd_usdz PROPERTIES EXPORT_NAME usdz)
+
 add_executable(freeusd_usdcdump "${PROJECT_SOURCE_DIR}/tools/usdcdump/main.cpp")
 target_link_libraries(freeusd_usdcdump PRIVATE freeusd_usdc)
 
 add_library(freeusd_io STATIC io/usda.cpp)
 add_library(freeusd::io ALIAS freeusd_io)
 target_include_directories(freeusd_io PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(freeusd_io PUBLIC freeusd_sdf freeusd_ar freeusd_usdc freeusd_build_settings)
+target_link_libraries(freeusd_io PUBLIC freeusd_sdf freeusd_ar freeusd_usdc freeusd_usdz freeusd_build_settings)
 
 add_library(freeusd_pcp STATIC pcp/layerStack.cpp pcp/compose.cpp pcp/resolve.cpp)
 add_library(freeusd::pcp ALIAS freeusd_pcp)

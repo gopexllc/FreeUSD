@@ -43,13 +43,15 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | Data types | Full scalar / vector / matrix / quaternion / half / array value set per the spec's data type tables | partial |
 | Data types | Dictionaries, list ops of every element type, `timecode`, `opaque`, `pathExpression` | missing |
 | USDA | Full grammar round-trip (all metadata, list ops, variants, splines placeholder) | partial |
+| USDA | Parser gaps found by crate export: reference list items with multi-line layer offset blocks, relationship targets to variant paths, `quath` tuple literals, `over` prims nested in variant bodies | missing |
 | USDC | Bootstrap and TOC as specified (version handling, section table) | implemented |
 | USDC | Spec-conformant `TOKENS` / `STRINGS` / `FIELDS` / `FIELDSETS` / `PATHS` / `SPECS` encodings, including integer and LZ4 compression | implemented |
 | USDC | Value representation: inlined values, arrays, compressed arrays, dictionaries, list ops, time samples | implemented (splines kept as raw bytes) |
 | USDC | Crate writer with byte-stable output | implemented |
 | USDC | Open `.usdc` through `sdf::Layer` / `usd::Stage` | implemented |
 | USDC | Save layers as `.usdc`; USDA to USDC and back round-trip tests | missing |
-| USDZ | Package read (zip layout, alignment, first-layer rule) and write | missing |
+| USDZ | Package read (zip layout, alignment, first-layer rule) and write; open `.usdz` through `usd::Stage` | implemented (see [usdz-package.md](usdz-package.md)) |
+| USDZ | Package-relative asset paths (`pkg.usdz[inner/file]`) through the resolver | missing |
 | Asset resolution | Resolver contexts, anchored paths, package-relative paths | partial |
 | Composition | Prim index with correct strength ordering across local, inherits, variants, relocates, references, payloads, specializes | partial |
 | Composition | List-op composition for every list-valued field | partial |
