@@ -55,12 +55,12 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | USDZ | Package read (zip layout, alignment, first-layer rule) and write; open `.usdz` through `usd::Stage` | implemented (see [usdz-package.md](usdz-package.md)) |
 | USDZ | Package-relative asset paths (`pkg.usdz[inner/file]`) through the resolver | missing |
 | Asset resolution | Resolver contexts, anchored paths, package-relative paths | partial |
-| Composition | Prim index with correct strength ordering across local, inherits, variants, relocates, references, payloads, specializes | partial |
-| Composition | List-op composition for every list-valued field | partial |
+| Composition | Prim index with correct strength ordering across local, inherits, variants, relocates, references, payloads, specializes | partial: new engine `freeusd::compose` matches OpenUSD on 191 of 199 random scenes (see [composition-engine.md](composition-engine.md)); not yet behind `usd::Stage` |
+| Composition | List-op composition for every list-valued field | implemented in `freeusd::compose` |
 | Composition | Relocates per spec, including ancestral arcs | partial |
 | Composition | Instancing (instanceable prims, prototypes) | missing |
 | Composition | Value clips | missing |
-| Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | partial |
+| Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | partial: all but clips and splines in `freeusd::compose` |
 | Stage | Load / unload payloads, population masks, edit targets that write | partial |
 | Stage | Collections and path expressions | missing |
 | Spec 1.1 | Animation splines, variable expressions | planned |

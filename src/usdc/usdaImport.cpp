@@ -317,6 +317,25 @@ bool ValidAbsPath(const std::string& p) {
   return !need_name;
 }
 
+std::string StripSelections(const std::string& p) {
+  std::string out;
+  bool in_brace = false;
+  for (std::size_t i = 0; i < p.size(); ++i) {
+    const char c = p[i];
+    if (c == '{') {
+      in_brace = true;
+      continue;
+    }
+    if (c == '}') {
+      in_brace = false;
+      if (i + 1 < p.size() && p[i + 1] != '/' && p[i + 1] != '.' && p[i + 1] != '{') out += '/';
+      continue;
+    }
+    if (!in_brace) out += c;
+  }
+  return out.empty() ? "/" : out;
+}
+
 // ---- the parser --------------------------------------------------------------------------------
 
 class Parser {
@@ -576,6 +595,9 @@ class Parser {
       return true;
     }
     if (!AnchorPath(anchor_, raw, out)) return FailAt(at, "cannot anchor path <" + raw + ">");
+    // Relative paths authored inside variants address the composed namespace: drop the
+    // selections the anchor carries.
+    if (raw[0] != '/' && out->find('{') != std::string::npos) *out = StripSelections(*out);
     if (!ValidAbsPath(*out)) return FailAt(at, "invalid path <" + raw + ">");
     return true;
   }

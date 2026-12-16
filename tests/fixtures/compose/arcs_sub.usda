@@ -1,0 +1,24 @@
+#usda 1.0
+
+over "World"
+{
+    double fromSub.timeSamples = {
+        0: 0,
+        10: 10,
+    }
+    double defaultWins = 3
+}
+
+def "SubOnly" (
+    references = </SubTarget> (offset = 1)
+)
+{
+}
+
+def "SubTarget"
+{
+    double t.timeSamples = {
+        0: 0,
+        4: 4,
+    }
+}

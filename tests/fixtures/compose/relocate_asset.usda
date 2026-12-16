@@ -1,0 +1,18 @@
+#usda 1.0
+
+def "Char"
+{
+    def "Rig"
+    {
+        def "Arm"
+        {
+            double length = 1
+            double width = 2
+            rel parent = </Char/Rig>
+        }
+        def "Leg"
+        {
+            rel arm = [</Char/Rig/Arm>, </Char/Rig/Arm.length>]
+        }
+    }
+}

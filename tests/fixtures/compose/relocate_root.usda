@@ -1,0 +1,16 @@
+#usda 1.0
+(
+    relocates = {
+        </Char/Rig/Arm>: </Char/Arm>
+    }
+)
+
+def "Char" (
+    references = @./relocate_asset.usda@</Char>
+)
+{
+    over "Arm"
+    {
+        double length = 3
+    }
+}

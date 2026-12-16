@@ -1,0 +1,221 @@
+#pragma once
+/* SPDX-License-Identifier: MIT */
+
+// Spec-driven composition engine (clean-room; AOUSD Core Specification 1.0 chapters 10 to 12).
+//
+// Layers are held in the format-neutral document model shared by the USDA, USDC and USDZ
+// readers (freeusd::usdc::CrateDocument). A ComposedStage builds layer stacks, computes a prim
+// index (strength-ordered opinions) for every prim, populates the prim hierarchy, and resolves
+// metadata, attribute values (with time offsets and interpolation), relationship targets and
+// connections.
+//
+// This engine is new and runs beside the older freeusd::usd::Stage; see
+// docs/composition-engine.md for its status.
+
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "freeusd/export.hpp"
+#include "freeusd/usdc/reader.hpp"
+
+namespace freeusd::compose {
+
+using LayerData = freeusd::usdc::CrateDocument;
+using freeusd::usdc::Value;
+
+/// One opened layer and an index of its specs by path.
+class FREEUSD_API Layer {
+ public:
+  Layer(std::string identifier, LayerData data);
+
+  const std::string& Identifier() const noexcept { return identifier_; }
+  const LayerData& Data() const noexcept { return data_; }
+  const freeusd::usdc::Spec* FindSpec(const std::string& path) const noexcept;
+  const Value* FindField(const std::string& path, const std::string& field) const noexcept;
+
+ private:
+  std::string identifier_;
+  LayerData data_;
+  std::unordered_map<std::string, std::size_t> index_;
+};
+
+/// Opens layers by asset path and caches them. Relative asset paths are anchored at the
+/// directory of the layer that names them. In-memory layers can be registered by identifier.
+class FREEUSD_API LayerCache {
+ public:
+  /// Register an in-memory layer under \p identifier (used before any file lookup).
+  void Add(const std::string& identifier, LayerData data);
+
+  /// Resolve \p asset_path against \p anchor_identifier (may be empty) and open it.
+  std::shared_ptr<const Layer> Open(const std::string& asset_path, const std::string& anchor_identifier,
+                                    std::string* err = nullptr);
+
+  /// Resolved identifier for an asset path (no file access).
+  static std::string Resolve(const std::string& asset_path, const std::string& anchor_identifier);
+
+ private:
+  std::map<std::string, std::shared_ptr<const Layer>> layers_;
+  std::map<std::string, std::string> failures_;
+};
+
+struct LayerOffset {
+  double offset = 0.0;
+  double scale = 1.0;
+
+  /// Stage time for a time in the layer.
+  double Apply(double layer_time) const noexcept { return layer_time * scale + offset; }
+  /// Layer time for a stage time.
+  double Invert(double stage_time) const noexcept { return (stage_time - offset) / scale; }
+  /// This offset applied after \p inner (inner maps a nested layer into this one).
+  LayerOffset Compose(const LayerOffset& inner) const noexcept {
+    return LayerOffset{offset + scale * inner.offset, scale * inner.scale};
+  }
+};
+
+/// Strong-to-weak layers of a layer stack with their effective offsets.
+struct LayerStack {
+  struct Entry {
+    std::shared_ptr<const Layer> layer;
+    LayerOffset offset;
+  };
+  std::string root_identifier;
+  std::vector<Entry> layers;
+  /// Relocates authored in the stack: source -> target and target -> source.
+  std::map<std::string, std::string> relocates;
+  std::map<std::string, std::string> relocates_by_target;
+};
+
+enum class ArcType : std::uint8_t { Root, Inherit, Variant, Relocate, Reference, Payload, Specialize };
+
+FREEUSD_API const char* ArcTypeName(ArcType type) noexcept;
+
+/// One node of a prim index: a site (layer stack + path) and how it was reached.
+struct PrimIndexNode {
+  const LayerStack* stack = nullptr;
+  std::string path;
+  ArcType arc = ArcType::Root;
+  int parent = -1;
+  std::vector<int> children;  ///< Strong to weak.
+  /// Namespace pairs (source prefix in this node's namespace, target prefix in the parent's).
+  std::vector<std::pair<std::string, std::string>> map_to_parent;
+  /// Extra pairs used only to carry implied class arcs (e.g. "/" -> "/" for references).
+  std::vector<std::pair<std::string, std::string>> class_map_to_parent;
+  LayerOffset offset;  ///< Cumulative: this node's layer time to stage time, excluding the stack's own sublayer offsets.
+  int namespace_depth = 0;  ///< Path depth of the prim where the arc was authored.
+  int sibling_order = 0;    ///< Position within the authored list.
+  bool implied = false;
+  bool inert = false;       ///< Contributes no opinions (e.g. relocation source in the relocating stack).
+  bool culled = false;      ///< Cut off: a cycle found once grafted under its parent.
+  bool implies_nothing = false;  ///< Its implied class arc was a cycle; propagate no further.
+  bool ancestral = false;   ///< Copied from the parent prim's index.
+};
+
+struct PrimIndex {
+  std::vector<PrimIndexNode> nodes;
+  std::vector<int> strength_order;  ///< Node indices, strong to weak.
+  std::vector<std::string> errors;
+};
+
+/// An opinion: one spec in one layer, with the node that brought it in.
+struct Opinion {
+  const Layer* layer = nullptr;
+  std::string path;
+  int node = 0;
+  LayerOffset offset;  ///< Layer time to stage time.
+};
+
+struct StageOptions {
+  bool load_payloads = true;
+  /// Variant selections used when no opinion selects one: set name -> ordered fallbacks.
+  std::map<std::string, std::vector<std::string>> variant_fallbacks;
+};
+
+class ComposedStage;
+
+/// A composed prim.
+struct ComposedPrim {
+  std::string path;
+  std::string name;
+  PrimIndex index;
+  std::vector<Opinion> opinions;  ///< Strong to weak.
+  std::vector<std::string> children;
+  std::vector<std::string> properties;
+  bool active = true;
+  bool instance = false;
+  int parent = -1;
+};
+
+class FREEUSD_API ComposedStage {
+ public:
+  /// Open \p root_path (a .usda, .usdc or .usdz file, or an identifier added to \p cache).
+  static std::unique_ptr<ComposedStage> Open(const std::string& root_path, const StageOptions& options = {},
+                                             std::string* err = nullptr,
+                                             std::shared_ptr<LayerCache> cache = nullptr);
+
+  const LayerStack& RootLayerStack() const noexcept { return *root_stack_; }
+
+  /// All populated prims in depth-first order (the pseudo-root "/" first). Inactive prims are
+  /// listed; their descendants are not.
+  const std::vector<ComposedPrim>& Prims() const noexcept { return prims_; }
+  const ComposedPrim* GetPrim(const std::string& path) const noexcept;
+
+  /// Composition errors found while composing.
+  const std::vector<std::string>& Errors() const noexcept { return errors_; }
+
+  // ---- value resolution ----
+
+  /// Strongest opinion for a metadata field of a prim or property path; dictionaries are
+  /// merged key by key and list-op fields are composed into an explicit list.
+  bool ResolveField(const std::string& path, const std::string& field, Value* out) const;
+
+  /// Resolved specifier of a prim (0 def, 1 over, 2 class).
+  int ResolveSpecifier(const std::string& prim_path) const;
+
+  /// Attribute value at the default time.
+  bool ResolveDefault(const std::string& attr_path, Value* out) const;
+
+  /// Attribute value at a stage time (time samples, then defaults, strongest first).
+  bool ResolveAtTime(const std::string& attr_path, double time, Value* out) const;
+
+  /// Authored sample times of the strongest opinion with samples, in stage time.
+  std::vector<double> ResolveTimeSamples(const std::string& attr_path) const;
+
+  /// Composed relationship targets or attribute connections, mapped to stage namespace.
+  std::vector<std::string> ResolveTargets(const std::string& prop_path, const std::string& field) const;
+
+  /// Resolved variant selections of a prim (set -> selection).
+  std::map<std::string, std::string> ResolveVariantSelections(const std::string& prim_path) const;
+
+  /// Property spec form at a path ("attribute", "relationship" or empty).
+  std::string PropertyKind(const std::string& prop_path) const;
+
+  /// Opinions for any path (prim or property), strong to weak.
+  std::vector<Opinion> OpinionsFor(const std::string& path) const;
+
+  /// Map a path authored in a node's namespace to the stage namespace; empty when it maps
+  /// outside the arc's scope.
+  std::string MapToStage(const ComposedPrim& prim, int node, const std::string& path) const;
+
+  /// Paths at which the prim index needs to be computed are composed lazily; this is the
+  /// index for any prim path (populated or not).
+  const PrimIndex& IndexFor(const std::string& prim_path) const;
+
+ private:
+  ComposedStage() = default;
+  struct Impl;
+  friend struct Impl;
+  std::shared_ptr<LayerCache> cache_;
+  StageOptions options_;
+  const LayerStack* root_stack_ = nullptr;
+  std::vector<ComposedPrim> prims_;
+  std::unordered_map<std::string, std::size_t> prim_index_;
+  std::vector<std::string> errors_;
+  std::shared_ptr<Impl> impl_;
+};
+
+}  // namespace freeusd::compose

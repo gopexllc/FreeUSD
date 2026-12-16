@@ -55,6 +55,15 @@ target_include_directories(freeusd_usdz PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}
 target_link_libraries(freeusd_usdz PUBLIC freeusd_build_settings)
 set_target_properties(freeusd_usdz PROPERTIES EXPORT_NAME usdz)
 
+add_library(freeusd_compose STATIC compose/stage.cpp)
+add_library(freeusd::compose ALIAS freeusd_compose)
+target_include_directories(freeusd_compose PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(freeusd_compose PUBLIC freeusd_build_settings freeusd_usdc freeusd_usdz)
+set_target_properties(freeusd_compose PROPERTIES EXPORT_NAME compose)
+
+add_executable(freeusd_composedump "${PROJECT_SOURCE_DIR}/tools/composedump/main.cpp")
+target_link_libraries(freeusd_composedump PRIVATE freeusd_compose)
+
 add_executable(freeusd_usdcdump "${PROJECT_SOURCE_DIR}/tools/usdcdump/main.cpp")
 target_link_libraries(freeusd_usdcdump PRIVATE freeusd_usdc)
 
