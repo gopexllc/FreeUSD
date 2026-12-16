@@ -32,6 +32,26 @@ the legacy `sdf::Layer` / `usd::Stage` model, which will move onto it in a later
 - `scripts/compose_openusd_conformance.py` compares `freeusd_composedump` with a local OpenUSD
   used as a black box (never checked in), on random generated scenes (`--seeds N --first K`)
   or on the hand-written fixtures (`--fixtures tests/fixtures/compose`).
+- `freeusd_stagediff [-v] FILE...` opens each file with the legacy `usd::Stage` and with the
+  engine and reports, per file, prims, specifiers, active state, kind or type name and
+  attribute values that differ.
+
+## usd::Stage on the engine
+
+`usd::Stage::OpenFromRootFile` (depth-first sublayers, the default) now keeps the root file's
+path and, on first use, opens the same file with the engine. While no layer of the stage has
+been edited in memory (`sdf::Layer::Revision()` is unchanged), these reads come from the engine:
+
+- `ResolvePrimSpecifierKind`: fixes `class` leaking through `inherits` / `specializes` (OpenUSD
+  reports such prims as `def`).
+- `ReadFieldAtEvaluatedTime`: values the legacy `vt::Value` can hold, converted to the shapes the
+  legacy USDA parser produces. Attributes with connections still use the legacy path, which
+  follows them.
+
+Everything else, stages built in memory, stages that were edited, and files the engine cannot
+open (16 legacy fixtures use syntax OpenUSD also rejects, such as unquoted tokens) keep the
+legacy behavior. On the 39 legacy parity fixtures the engine opens, `freeusd_stagediff` reports
+no differences.
 
 ## Behavior that differs from the specification text
 
@@ -56,5 +76,5 @@ Observed OpenUSD behavior was followed where the specification's pseudo code dif
   to the root of the index the way OpenUSD orders them, implied class arcs in deeply nested
   graphs, and OpenUSD culling arcs whose whole subtree has no specs, which can change what
   namespace descendants see.
-- Not yet: instancing, value clips, splines, population masks, collections, and the switch of
-  `usd::Stage` and the schemas onto this engine.
+- Not yet: instancing, value clips, splines, population masks, collections; routing the rest of
+  `usd::Stage` (prim listing, metadata, edits) and the schema helpers through the engine.

@@ -25,6 +25,7 @@ std::shared_ptr<Layer> Layer::NewAnonymous(std::string identifier) {
 }
 
 void Layer::touch_hierarchy(const Path& primPath) {
+  ++revision_;
   for (Path p = primPath; !p.IsEmpty() && p.IsAbsolutePath(); p = p.GetParentPath()) {
     hierarchy_.insert(p);
     if (p.IsAbsoluteRootPath()) {
@@ -58,6 +59,7 @@ const FieldOpinion* Layer::find_opinion(const Path& primPath, const std::string&
 }
 
 void Layer::SetField(const Path& primPath, const freeusd::tf::Token& name, const freeusd::vt::Value& value) {
+  ++revision_;
   if (!primPath.IsPrimPath()) {
     return;
   }
@@ -115,6 +117,7 @@ bool Layer::GetFieldAtTime(const Path& primPath, const freeusd::tf::Token& name,
 }
 
 void Layer::SetTimeSample(const Path& primPath, const freeusd::tf::Token& name, double time, const freeusd::vt::Value& value) {
+  ++revision_;
   if (!primPath.IsPrimPath() || name.IsEmpty()) {
     return;
   }
@@ -139,6 +142,7 @@ bool Layer::GetTimeSample(const Path& primPath, const freeusd::tf::Token& name, 
 }
 
 void Layer::ClearTimeSamples(const Path& primPath, const freeusd::tf::Token& name) {
+  ++revision_;
   auto* op = find_opinion(primPath, name.GetText());
   if (!op) {
     return;
@@ -163,6 +167,7 @@ std::vector<Path> Layer::ListPrimPaths() const {
 }
 
 void Layer::Clear() noexcept {
+  ++revision_;
   fields_.clear();
   hierarchy_.clear();
   prim_kinds_.clear();
@@ -196,6 +201,7 @@ void Layer::Clear() noexcept {
 }
 
 void Layer::SetDefaultPrim(std::string_view rootPrimName) {
+  ++revision_;
   const std::string_view t = trim_sv(rootPrimName);
   if (t.empty()) {
     default_prim_.reset();
@@ -205,6 +211,7 @@ void Layer::SetDefaultPrim(std::string_view rootPrimName) {
 }
 
 void Layer::SetUpAxis(std::string axis) {
+  ++revision_;
   std::string_view v = trim_sv(axis);
   if (v.empty()) {
     up_axis_.reset();
@@ -214,6 +221,7 @@ void Layer::SetUpAxis(std::string axis) {
 }
 
 void Layer::SetPrimOrder(std::vector<Path> paths) {
+  ++revision_;
   prim_order_.clear();
   for (Path& p : paths) {
     if (p.IsPrimPath() && !p.IsEmpty()) {
@@ -223,6 +231,7 @@ void Layer::SetPrimOrder(std::vector<Path> paths) {
 }
 
 void Layer::SetSubLayers(std::vector<std::string> paths) {
+  ++revision_;
   sublayer_paths_.clear();
   sublayer_paths_.reserve(paths.size());
   for (auto& p : paths) {
@@ -234,10 +243,12 @@ void Layer::SetSubLayers(std::vector<std::string> paths) {
 }
 
 void Layer::ClearSubLayerOffsets() noexcept {
+  ++revision_;
   sublayer_offsets_.clear();
 }
 
 void Layer::SetSubLayerOffset(std::string authoredSublayerPath, LayerOffset offset) {
+  ++revision_;
   std::string_view v = trim_sv(authoredSublayerPath);
   if (v.empty()) {
     return;
@@ -246,6 +257,7 @@ void Layer::SetSubLayerOffset(std::string authoredSublayerPath, LayerOffset offs
 }
 
 void Layer::EraseSubLayerOffset(const std::string& authoredSublayerPath) {
+  ++revision_;
   sublayer_offsets_.erase(authoredSublayerPath);
 }
 
@@ -279,10 +291,12 @@ std::vector<std::pair<std::string, LayerOffset>> Layer::ListSubLayerOffsets() co
 }
 
 void Layer::ClearRelocates() noexcept {
+  ++revision_;
   relocates_.clear();
 }
 
 void Layer::SetRelocate(Path fromPrimPath, Path toPrimPath) {
+  ++revision_;
   if (!fromPrimPath.IsPrimPath() || !toPrimPath.IsPrimPath()) {
     return;
   }
@@ -293,6 +307,7 @@ void Layer::SetRelocate(Path fromPrimPath, Path toPrimPath) {
 }
 
 void Layer::EraseRelocate(const Path& fromPrimPath) {
+  ++revision_;
   relocates_.erase(fromPrimPath);
 }
 
@@ -326,10 +341,12 @@ std::vector<std::pair<Path, Path>> Layer::ListRelocates() const {
 }
 
 void Layer::ClearPrefixSubstitutions() noexcept {
+  ++revision_;
   prefix_substitutions_.clear();
 }
 
 void Layer::SetPrefixSubstitution(std::string fromPrefix, std::string toPrefix) {
+  ++revision_;
   if (fromPrefix.empty() || toPrefix.empty()) {
     return;
   }
@@ -337,6 +354,7 @@ void Layer::SetPrefixSubstitution(std::string fromPrefix, std::string toPrefix) 
 }
 
 void Layer::ErasePrefixSubstitution(const std::string& fromPrefix) {
+  ++revision_;
   prefix_substitutions_.erase(fromPrefix);
 }
 
@@ -370,10 +388,12 @@ std::vector<std::pair<std::string, std::string>> Layer::ListPrefixSubstitutions(
 }
 
 void Layer::ClearCustomLayerData() noexcept {
+  ++revision_;
   custom_layer_data_.clear();
 }
 
 void Layer::SetCustomLayerDataEntry(std::string key, const freeusd::vt::Value& value) {
+  ++revision_;
   if (key.empty() || value.IsEmpty()) {
     return;
   }
@@ -381,6 +401,7 @@ void Layer::SetCustomLayerDataEntry(std::string key, const freeusd::vt::Value& v
 }
 
 void Layer::EraseCustomLayerDataEntry(const std::string& key) {
+  ++revision_;
   if (key.empty()) {
     return;
   }
@@ -417,6 +438,7 @@ std::vector<std::string> Layer::ListCustomLayerDataKeys() const {
 }
 
 void Layer::AddPrimReference(const Path& primPath, PrimReference ref) {
+  ++revision_;
   if (!primPath.IsPrimPath() || ref.IsEmpty()) {
     return;
   }
@@ -425,6 +447,7 @@ void Layer::AddPrimReference(const Path& primPath, PrimReference ref) {
 }
 
 void Layer::AddReference(const Path& primPath, std::string authoredFragment) {
+  ++revision_;
   PrimReference r;
   if (!PrimReference::ParseAuthored(authoredFragment, &r)) {
     return;
@@ -433,6 +456,7 @@ void Layer::AddReference(const Path& primPath, std::string authoredFragment) {
 }
 
 void Layer::SetPrimReferences(const Path& primPath, std::vector<PrimReference> refs) {
+  ++revision_;
   references_.erase(primPath);
   for (auto& r : refs) {
     AddPrimReference(primPath, std::move(r));
@@ -440,6 +464,7 @@ void Layer::SetPrimReferences(const Path& primPath, std::vector<PrimReference> r
 }
 
 void Layer::SetReferences(const Path& primPath, std::vector<std::string> authoredFragments) {
+  ++revision_;
   references_.erase(primPath);
   for (auto& s : authoredFragments) {
     AddReference(primPath, std::move(s));
@@ -467,11 +492,14 @@ std::vector<std::string> Layer::ListReferences(const Path& primPath) const {
   return out;
 }
 
-void Layer::ClearReferences(const Path& primPath) { references_.erase(primPath); }
+void Layer::ClearReferences(const Path& primPath) {
+  ++revision_; references_.erase(primPath); }
 
-void Layer::ClearPrimInherits(const Path& primPath) { prim_inherits_.erase(primPath); }
+void Layer::ClearPrimInherits(const Path& primPath) {
+  ++revision_; prim_inherits_.erase(primPath); }
 
 void Layer::AddPrimInherit(const Path& primPath, Path targetPrimPath) {
+  ++revision_;
   if (!primPath.IsPrimPath() || !targetPrimPath.IsPrimPath() || targetPrimPath.IsEmpty()) {
     return;
   }
@@ -480,6 +508,7 @@ void Layer::AddPrimInherit(const Path& primPath, Path targetPrimPath) {
 }
 
 void Layer::PrependPrimInherits(const Path& primPath, std::vector<Path> front) {
+  ++revision_;
   if (!primPath.IsPrimPath() || front.empty()) {
     return;
   }
@@ -489,6 +518,7 @@ void Layer::PrependPrimInherits(const Path& primPath, std::vector<Path> front) {
 }
 
 void Layer::AppendPrimInherits(const Path& primPath, std::vector<Path> back) {
+  ++revision_;
   if (!primPath.IsPrimPath() || back.empty()) {
     return;
   }
@@ -498,6 +528,7 @@ void Layer::AppendPrimInherits(const Path& primPath, std::vector<Path> back) {
 }
 
 void Layer::SetPrimInherits(const Path& primPath, std::vector<Path> targets) {
+  ++revision_;
   ClearPrimInherits(primPath);
   for (Path& t : targets) {
     AddPrimInherit(primPath, std::move(t));
@@ -512,9 +543,11 @@ std::vector<Path> Layer::ListPrimInherits(const Path& primPath) const {
   return it->second;
 }
 
-void Layer::ClearPrimSpecializes(const Path& primPath) { prim_specializes_.erase(primPath); }
+void Layer::ClearPrimSpecializes(const Path& primPath) {
+  ++revision_; prim_specializes_.erase(primPath); }
 
 void Layer::AddPrimSpecializes(const Path& primPath, Path targetPrimPath) {
+  ++revision_;
   if (!primPath.IsPrimPath() || !targetPrimPath.IsPrimPath() || targetPrimPath.IsEmpty()) {
     return;
   }
@@ -523,6 +556,7 @@ void Layer::AddPrimSpecializes(const Path& primPath, Path targetPrimPath) {
 }
 
 void Layer::PrependPrimSpecializes(const Path& primPath, std::vector<Path> front) {
+  ++revision_;
   if (!primPath.IsPrimPath() || front.empty()) {
     return;
   }
@@ -532,6 +566,7 @@ void Layer::PrependPrimSpecializes(const Path& primPath, std::vector<Path> front
 }
 
 void Layer::AppendPrimSpecializes(const Path& primPath, std::vector<Path> back) {
+  ++revision_;
   if (!primPath.IsPrimPath() || back.empty()) {
     return;
   }
@@ -541,6 +576,7 @@ void Layer::AppendPrimSpecializes(const Path& primPath, std::vector<Path> back) 
 }
 
 void Layer::SetPrimSpecializes(const Path& primPath, std::vector<Path> targets) {
+  ++revision_;
   ClearPrimSpecializes(primPath);
   for (Path& t : targets) {
     AddPrimSpecializes(primPath, std::move(t));
@@ -555,9 +591,11 @@ std::vector<Path> Layer::ListPrimSpecializes(const Path& primPath) const {
   return it->second;
 }
 
-void Layer::ClearPrimPayloads(const Path& primPath) { prim_payloads_.erase(primPath); }
+void Layer::ClearPrimPayloads(const Path& primPath) {
+  ++revision_; prim_payloads_.erase(primPath); }
 
 void Layer::AddPrimPayload(const Path& primPath, PrimReference ref) {
+  ++revision_;
   if (!primPath.IsPrimPath() || ref.IsEmpty()) {
     return;
   }
@@ -566,6 +604,7 @@ void Layer::AddPrimPayload(const Path& primPath, PrimReference ref) {
 }
 
 void Layer::SetPrimPayloads(const Path& primPath, std::vector<PrimReference> refs) {
+  ++revision_;
   prim_payloads_.erase(primPath);
   for (auto& r : refs) {
     AddPrimPayload(primPath, std::move(r));
@@ -595,6 +634,7 @@ std::vector<std::string> Layer::ListPayloads(const Path& primPath) const {
 
 void Layer::SetRelationshipTargets(const Path& primPath, const freeusd::tf::Token& relName,
                                   std::vector<Path> targets) {
+  ++revision_;
   if (!primPath.IsPrimPath() || relName.IsEmpty()) {
     return;
   }
@@ -622,6 +662,7 @@ void Layer::PrependRelationshipTargets(const Path& primPath, const freeusd::tf::
 
 void Layer::AppendRelationshipTargets(const Path& primPath, const freeusd::tf::Token& relName,
                                         std::vector<Path> extraBack) {
+  ++revision_;
   if (!primPath.IsPrimPath() || relName.IsEmpty() || extraBack.empty()) {
     return;
   }
@@ -657,6 +698,7 @@ void Layer::DeleteRelationshipTargets(const Path& primPath, const freeusd::tf::T
 }
 
 void Layer::ClearRelationship(const Path& primPath, const freeusd::tf::Token& relName) {
+  ++revision_;
   if (!primPath.IsPrimPath() || relName.IsEmpty()) {
     return;
   }
@@ -711,6 +753,7 @@ std::vector<std::string> Layer::ListRelationshipNames(const Path& primPath) cons
 }
 
 void Layer::SetAttributeConnection(const Path& primPath, const freeusd::tf::Token& name, Path targetProp) {
+  ++revision_;
   if (!primPath.IsPrimPath() || name.IsEmpty() || !targetProp.IsPropertyPath()) {
     return;
   }
@@ -719,6 +762,7 @@ void Layer::SetAttributeConnection(const Path& primPath, const freeusd::tf::Toke
 }
 
 void Layer::ClearAttributeConnection(const Path& primPath, const freeusd::tf::Token& name) {
+  ++revision_;
   if (!primPath.IsPrimPath() || name.IsEmpty()) {
     return;
   }
@@ -789,6 +833,7 @@ bool Layer::IsPrimActive(const Path& primPath) const noexcept {
 }
 
 void Layer::SetPrimActive(const Path& primPath, bool active) {
+  ++revision_;
   if (!primPath.IsPrimPath()) {
     return;
   }
@@ -805,6 +850,7 @@ bool Layer::HasPrimActiveOpinion(const Path& primPath) const noexcept {
 }
 
 void Layer::SetPrimSpecifier(const Path& primPath, PrimSpecifierKind k) {
+  ++revision_;
   if (!primPath.IsPrimPath()) {
     return;
   }
@@ -829,6 +875,7 @@ bool Layer::HasPrimSpecifierOpinion(const Path& primPath) const noexcept {
 }
 
 void Layer::SetPrimKind(const Path& primPath, const freeusd::tf::Token& kind) {
+  ++revision_;
   if (!primPath.IsPrimPath()) {
     return;
   }
@@ -853,10 +900,12 @@ freeusd::tf::Token Layer::GetPrimKind(const Path& primPath) const {
 }
 
 void Layer::ClearPrimCustomData(const Path& primPath) {
+  ++revision_;
   prim_custom_data_.erase(primPath);
 }
 
 void Layer::SetPrimCustomDataEntry(const Path& primPath, std::string key, const freeusd::vt::Value& value) {
+  ++revision_;
   if (!primPath.IsPrimPath() || key.empty() || value.IsEmpty()) {
     return;
   }
@@ -865,6 +914,7 @@ void Layer::SetPrimCustomDataEntry(const Path& primPath, std::string key, const 
 }
 
 void Layer::ErasePrimCustomDataEntry(const Path& primPath, const std::string& key) {
+  ++revision_;
   if (!primPath.IsPrimPath() || key.empty()) {
     return;
   }
@@ -924,10 +974,12 @@ std::vector<std::string> Layer::ListPrimCustomDataKeys(const Path& primPath) con
 }
 
 void Layer::ClearPrimVariantSelection(const Path& primPath) {
+  ++revision_;
   prim_variant_selection_.erase(primPath);
 }
 
 void Layer::SetPrimVariantSelectionEntry(const Path& primPath, std::string variantSet, std::string variantName) {
+  ++revision_;
   if (!primPath.IsPrimPath() || variantSet.empty() || variantName.empty()) {
     return;
   }
@@ -936,6 +988,7 @@ void Layer::SetPrimVariantSelectionEntry(const Path& primPath, std::string varia
 }
 
 void Layer::ErasePrimVariantSelectionEntry(const Path& primPath, const std::string& variantSet) {
+  ++revision_;
   if (!primPath.IsPrimPath() || variantSet.empty()) {
     return;
   }
@@ -995,12 +1048,15 @@ std::vector<std::string> Layer::ListPrimVariantSelectionSets(const Path& primPat
 }
 
 void Layer::ClearPrimVariantSets(const Path& primPath) {
+  ++revision_;
   prim_variant_sets_.erase(primPath);
   prim_variant_payloads_.erase(primPath);
 }
 
 void Layer::SetPrimVariantSetVariants(const Path& primPath, std::string variantSetName,
                                       std::vector<std::string> variantNames) {
+  ++revision_;
+  ++revision_;
   if (!primPath.IsPrimPath() || variantSetName.empty()) {
     return;
   }
@@ -1061,6 +1117,8 @@ std::vector<std::string> Layer::ListPrimVariantNames(const Path& primPath, const
 
 void Layer::SetPrimVariantPayload(const Path& primPath, std::string variantSetName, std::string variantName,
                                   std::string payloadBody) {
+  ++revision_;
+  ++revision_;
   if (!primPath.IsPrimPath() || variantSetName.empty() || variantName.empty()) {
     return;
   }

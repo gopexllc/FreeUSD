@@ -18,6 +18,10 @@ namespace freeusd::vt {
 class Value;
 }
 
+namespace freeusd::compose {
+class ComposedStage;
+}
+
 namespace freeusd::usd {
 
 /// How @c subLayers authored on a root layer file are expanded when opening a stage from disk.
@@ -192,9 +196,18 @@ class FREEUSD_API Stage : public std::enable_shared_from_this<Stage> {
   bool VisitInternalArcMappedPrimPaths(const freeusd::sdf::Path& authored,
                                       const std::function<bool(const freeusd::sdf::Path& mapped_composed)>& visitor) const;
 
+  /// Composition engine view of a file-opened stage (see docs/composition-engine.md, "usd::Stage
+  /// on the engine"). Null when the stage was not opened from a file, the engine cannot open the
+  /// file, or any layer was edited since the engine was built.
+  const freeusd::compose::ComposedStage* Engine() const;
+
   std::vector<std::shared_ptr<freeusd::sdf::Layer>> compose_;
   std::vector<freeusd::sdf::LayerOffset> compose_offsets_;
   std::unique_ptr<freeusd::ar::Resolver> resolver_;
+
+  struct EngineState;
+  std::string engine_root_path_;
+  std::shared_ptr<EngineState> engine_state_;
 };
 
 }  // namespace freeusd::usd

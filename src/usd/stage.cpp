@@ -4,12 +4,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <mutex>
 #include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 
 #include "freeusd/ar/defaultResolver.hpp"
+#include "freeusd/compose/stage.hpp"
 #include "freeusd/ar/pathSecurity.hpp"
 #include "freeusd/io/usda.hpp"
 #include "freeusd/pcp/compose.hpp"
@@ -23,6 +25,154 @@
 namespace freeusd::usd {
 
 namespace {
+
+/// Engine value as the legacy vt::Value form (the shapes io::usda produces for the same USDA
+/// type). Returns false for types the legacy value bag cannot hold; callers then fall back to
+/// the legacy resolution.
+bool EngineValueToVt(const freeusd::usdc::Value& v, freeusd::vt::Value* out) {
+  using freeusd::usdc::ValueType;
+  const auto& r = v.reals;
+  const auto& n = v.ints;
+  auto vec3f = [&](std::size_t i) {
+    freeusd::gf::Vec3f x{};
+    x.data[0] = static_cast<float>(r[i]);
+    x.data[1] = static_cast<float>(r[i + 1]);
+    x.data[2] = static_cast<float>(r[i + 2]);
+    return x;
+  };
+  auto quatf = [&](std::size_t i) {
+    freeusd::gf::Quatf q;
+    q.i = static_cast<float>(r[i]);
+    q.j = static_cast<float>(r[i + 1]);
+    q.k = static_cast<float>(r[i + 2]);
+    q.real = static_cast<float>(r[i + 3]);
+    return q;
+  };
+  auto mat = [&](std::size_t i) {
+    freeusd::gf::Matrix4d m;
+    for (std::size_t k = 0; k < 16; ++k) m.m[k] = r[i + k];
+    return m;
+  };
+  if (!v.is_array) {
+    switch (v.type) {
+      case ValueType::Bool:
+        if (n.size() != 1) return false;
+        *out = freeusd::vt::Value::MakeBool(n[0] != 0);
+        return true;
+      case ValueType::Int:
+        if (n.size() != 1) return false;
+        *out = freeusd::vt::Value::MakeInt32(static_cast<std::int32_t>(n[0]));
+        return true;
+      case ValueType::Int64:
+        if (n.size() != 1) return false;
+        *out = freeusd::vt::Value::MakeInt64(n[0]);
+        return true;
+      case ValueType::Float:
+      case ValueType::Half:
+        if (r.size() != 1) return false;
+        *out = freeusd::vt::Value::MakeFloat(static_cast<float>(r[0]));
+        return true;
+      case ValueType::Double:
+      case ValueType::TimeCode:
+        if (r.size() != 1) return false;
+        *out = freeusd::vt::Value::MakeDouble(r[0]);
+        return true;
+      case ValueType::String:
+      case ValueType::Asset:
+      case ValueType::Token:
+        // io::usda keeps quoted literals (every valid token value) as strings.
+        if (v.strings.size() != 1) return false;
+        *out = freeusd::vt::Value::MakeString(v.strings[0]);
+        return true;
+      case ValueType::Vec3f:
+      case ValueType::Vec3h:
+        if (r.size() != 3) return false;
+        *out = freeusd::vt::Value::MakeVec3f(vec3f(0));
+        return true;
+      case ValueType::Vec3d: {
+        if (r.size() != 3) return false;
+        freeusd::gf::Vec3d d;
+        d.set(r[0], r[1], r[2]);
+        *out = freeusd::vt::Value::MakeVec3d(d);
+        return true;
+      }
+      case ValueType::Quatf:
+      case ValueType::Quath:
+        if (r.size() != 4) return false;
+        *out = freeusd::vt::Value::MakeQuatf(quatf(0));
+        return true;
+      case ValueType::Quatd: {
+        if (r.size() != 4) return false;
+        freeusd::gf::Quatd q;
+        q.i = r[0];
+        q.j = r[1];
+        q.k = r[2];
+        q.real = r[3];
+        *out = freeusd::vt::Value::MakeQuatd(q);
+        return true;
+      }
+      case ValueType::Matrix4d:
+        if (r.size() != 16) return false;
+        *out = freeusd::vt::Value::MakeMatrix4d(mat(0));
+        return true;
+      default:
+        return false;
+    }
+  }
+  switch (v.type) {
+    case ValueType::Token: {
+      std::vector<freeusd::tf::Token> toks;
+      for (const auto& s : v.strings) toks.emplace_back(s);
+      *out = freeusd::vt::Value::MakeTokenArray(std::move(toks));
+      return true;
+    }
+    case ValueType::Int:
+    case ValueType::Int64: {
+      std::vector<std::int32_t> xs;
+      for (auto x : n) xs.push_back(static_cast<std::int32_t>(x));
+      *out = freeusd::vt::Value::MakeInt32Array(std::move(xs));
+      return true;
+    }
+    case ValueType::Float:
+    case ValueType::Half:
+    case ValueType::Double:
+    case ValueType::Vec2f:
+    case ValueType::Vec2h:
+    case ValueType::Vec2d: {
+      std::vector<float> xs;
+      for (double x : r) xs.push_back(static_cast<float>(x));
+      *out = freeusd::vt::Value::MakeFloatArray(std::move(xs));
+      return true;
+    }
+    case ValueType::Vec3f:
+    case ValueType::Vec3h:
+    case ValueType::Vec3d: {
+      if (r.size() % 3) return false;
+      std::vector<freeusd::gf::Vec3f> xs;
+      for (std::size_t i = 0; i < r.size(); i += 3) xs.push_back(vec3f(i));
+      *out = freeusd::vt::Value::MakeVec3fArray(std::move(xs));
+      return true;
+    }
+    case ValueType::Quatf:
+    case ValueType::Quath: {
+      if (r.size() % 4) return false;
+      std::vector<freeusd::gf::Quatf> xs;
+      for (std::size_t i = 0; i < r.size(); i += 4) xs.push_back(quatf(i));
+      *out = freeusd::vt::Value::MakeQuatfArray(std::move(xs));
+      return true;
+    }
+    case ValueType::Matrix4d: {
+      if (r.size() % 16) return false;
+      std::vector<freeusd::gf::Matrix4d> xs;
+      for (std::size_t i = 0; i < r.size(); i += 16) xs.push_back(mat(i));
+      *out = freeusd::vt::Value::MakeMatrix4dArray(std::move(xs));
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
 
 constexpr int kAttrConnectionHopLimit = 64;
 
@@ -519,15 +669,78 @@ std::shared_ptr<Stage> Stage::OpenFromRootFile(const std::string& layer_path, Ro
     return AttachLayerStack(freeusd::pcp::ComposeSublayers(root, resolve));
   }
   if (sublayers == RootLayerSublayersPolicy::DepthFirst) {
-    return AttachLayerStack(freeusd::pcp::ComposeSublayersDepthFirst(root, resolve));
+    auto stage = AttachLayerStack(freeusd::pcp::ComposeSublayersDepthFirst(root, resolve));
+    if (stage) {
+      std::error_code ec;
+      const fs::path abs = fs::absolute(lp, ec);
+      stage->engine_root_path_ = ec ? lp.string() : abs.string();
+      stage->engine_state_ = std::make_shared<EngineState>();
+    }
+    return stage;
   }
   return AttachRootLayer(std::move(root));
+}
+
+struct Stage::EngineState {
+  std::mutex mutex;
+  bool built = false;
+  bool disabled = false;
+  std::unique_ptr<freeusd::compose::ComposedStage> stage;
+  std::vector<const freeusd::sdf::Layer*> layers;
+  std::vector<std::uint64_t> revisions;
+};
+
+const freeusd::compose::ComposedStage* Stage::Engine() const {
+  if (engine_root_path_.empty() || !engine_state_) {
+    return nullptr;
+  }
+  EngineState& st = *engine_state_;
+  std::lock_guard<std::mutex> lock(st.mutex);
+  if (st.disabled) {
+    return nullptr;
+  }
+  if (!st.built) {
+    st.built = true;
+    std::string err;
+    st.stage = freeusd::compose::ComposedStage::Open(engine_root_path_, {}, &err);
+    if (!st.stage || !st.stage->Errors().empty()) {
+      st.disabled = true;
+      st.stage.reset();
+      return nullptr;
+    }
+    for (const auto& L : compose_) {
+      st.layers.push_back(L.get());
+      st.revisions.push_back(L ? L->Revision() : 0);
+    }
+    return st.stage.get();
+  }
+  // The engine reads the files; once any layer is edited in memory it no longer matches.
+  bool same = st.layers.size() == compose_.size();
+  for (std::size_t i = 0; same && i < compose_.size(); ++i) {
+    same = st.layers[i] == compose_[i].get() && st.revisions[i] == (compose_[i] ? compose_[i]->Revision() : 0);
+  }
+  if (!same) {
+    st.disabled = true;
+    st.stage.reset();
+    return nullptr;
+  }
+  return st.stage.get();
 }
 
 bool Stage::ReadFieldAtEvaluatedTime(const freeusd::sdf::Path& prim_path, const freeusd::tf::Token& name, double time,
                                      freeusd::vt::Value* out) const {
   if (!out || name.IsEmpty()) {
     return false;
+  }
+  if (const auto* engine = Engine()) {
+    const std::string attr = prim_path.GetString() + "." + name.GetText();
+    // Connections are followed by the legacy path below.
+    if (engine->PropertyKind(attr) == "attribute" && engine->ResolveTargets(attr, "connectionPaths").empty()) {
+      freeusd::usdc::Value ev;
+      if (engine->ResolveAtTime(attr, time, &ev) && EngineValueToVt(ev, out)) {
+        return true;
+      }
+    }
   }
   const freeusd::sdf::Path relocated_authored = map_composed_to_authored_path(compose_, prim_path);
   if (map_authored_to_composed_path(compose_, prim_path) != prim_path &&
@@ -1046,6 +1259,18 @@ freeusd::sdf::Layer::PrimSpecifierKind Stage::GetAuthoredPrimSpecifierKind(const
 }
 
 freeusd::sdf::Layer::PrimSpecifierKind Stage::ResolvePrimSpecifierKind(const freeusd::sdf::Path& prim_path) const {
+  if (const auto* engine = Engine()) {
+    if (engine->GetPrim(prim_path.GetString())) {
+      switch (engine->ResolveSpecifier(prim_path.GetString())) {
+        case 1:
+          return freeusd::sdf::Layer::PrimSpecifierKind::Over;
+        case 2:
+          return freeusd::sdf::Layer::PrimSpecifierKind::Class;
+        default:
+          return freeusd::sdf::Layer::PrimSpecifierKind::Default;
+      }
+    }
+  }
   const freeusd::sdf::Path authored = map_composed_to_authored_path(compose_, prim_path);
   if (map_authored_to_composed_path(compose_, authored) != prim_path) {
     return freeusd::sdf::Layer::PrimSpecifierKind::Default;

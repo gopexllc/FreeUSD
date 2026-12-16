@@ -77,6 +77,9 @@ target_link_libraries(freeusd_schemagen PRIVATE freeusd_usdc)
 add_executable(freeusd_composedump "${PROJECT_SOURCE_DIR}/tools/composedump/main.cpp")
 target_link_libraries(freeusd_composedump PRIVATE freeusd_compose)
 
+add_executable(freeusd_stagediff "${PROJECT_SOURCE_DIR}/tools/stagediff/main.cpp")
+target_link_libraries(freeusd_stagediff PRIVATE freeusd_compose freeusd_usd)
+
 add_executable(freeusd_usdcdump "${PROJECT_SOURCE_DIR}/tools/usdcdump/main.cpp")
 target_link_libraries(freeusd_usdcdump PRIVATE freeusd_usdc)
 
@@ -96,6 +99,7 @@ add_library(freeusd_usd STATIC usd/stage.cpp usd/prim.cpp usd/crateFile.cpp)
 add_library(freeusd::usd ALIAS freeusd_usd)
 target_include_directories(freeusd_usd PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_usd PUBLIC freeusd_sdf freeusd_vt freeusd_pcp freeusd_ar freeusd_io freeusd_build_settings)
+target_link_libraries(freeusd_usd PRIVATE freeusd_compose)
 target_include_directories(freeusd_usd PRIVATE ${ZLIB_INCLUDE_DIRS})
 target_link_libraries(freeusd_usd PRIVATE ${ZLIB_LIBRARIES})
 
