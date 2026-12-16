@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 
 from freeusd import ar as ar
+from freeusd import compose as compose
 from freeusd import gf as gf
 from freeusd import io as io
 from freeusd import pcp as pcp
@@ -35,6 +36,7 @@ _native = importlib.import_module("freeusd._native")
 
 __all__ = [
     "ar",
+    "compose",
     "gf",
     "io",
     "pcp",

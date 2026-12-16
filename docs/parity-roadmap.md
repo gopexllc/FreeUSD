@@ -92,7 +92,7 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | Python | broadest wrapper | Mirrors C++ API |
 | Go, Rust | follow validated C slices | Mirror the full C ABI |
 | D (`bindings/d`, `native/d`) | smoke slice / separate track | Mirror the full C ABI |
-| Contract test | missing | One fixture-driven test matrix run by every binding; CI fails when a binding lacks a C ABI entry point |
+| Contract test | partial: the composition engine's JSON snapshot of `tests/fixtures/compose/*_root.usda` must equal `*_root.expected.json` byte for byte in C, Python, Go, Rust and D | One fixture-driven test matrix run by every binding; CI fails when a binding lacks a C ABI entry point |
 
 ## Tracking
 

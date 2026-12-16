@@ -3,6 +3,7 @@
 #include <pybind11/stl.h>
 
 #include <cstdint>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <sstream>
@@ -28,7 +29,11 @@
 #include "freeusd/sdf/tokens.hpp"
 #include "freeusd/tf/token.hpp"
 #include "freeusd/trace/collector.hpp"
+#include "freeusd/compose/json.hpp"
+#include "freeusd/compose/stage.hpp"
 #include "freeusd/usd/crateFile.hpp"
+#include "freeusd/usdc/usdaExport.hpp"
+#include "freeusd/usdc/writer.hpp"
 #include "freeusd/usd/editTarget.hpp"
 #include "freeusd/usd/kindTokens.hpp"
 #include "freeusd/usd/schemaDataTokens.hpp"
@@ -381,6 +386,64 @@ PYBIND11_MODULE(_native, m) {
     freeusd::version_parts(maj, min, pat);
     return py::make_tuple(maj, min, pat);
   });
+
+  {
+    namespace fc = freeusd::compose;
+    auto compose = m.def_submodule("compose");
+    compose.doc() = "Spec-driven composition engine (prim indexes, value resolution) and format conversion.";
+    py::class_<fc::ComposedStage>(compose, "ComposedStage")
+        .def_static(
+            "open",
+            [](const std::string& path, bool load_payloads) {
+              fc::StageOptions opt;
+              opt.load_payloads = load_payloads;
+              std::string err;
+              auto s = fc::ComposedStage::Open(path, opt, &err);
+              if (!s) throw std::runtime_error(err.empty() ? "cannot open stage" : err);
+              return s;
+            },
+            py::arg("path"), py::arg("load_payloads") = true)
+        .def("to_json", [](const fc::ComposedStage& s) { return fc::ToJson(s); })
+        .def("errors", [](const fc::ComposedStage& s) { return s.Errors(); })
+        .def("prim_paths",
+             [](const fc::ComposedStage& s) {
+               std::vector<std::string> out;
+               for (const auto& p : s.Prims()) {
+                 if (p.path != "/") out.push_back(p.path);
+               }
+               return out;
+             })
+        .def("specifier",
+             [](const fc::ComposedStage& s, const std::string& path) {
+               return s.GetPrim(path) ? s.ResolveSpecifier(path) : -1;
+             })
+        .def("value_at_time_json",
+             [](const fc::ComposedStage& s, const std::string& attr, double time) -> py::object {
+               freeusd::usdc::Value v;
+               if (!s.ResolveAtTime(attr, time, &v)) return py::none();
+               return py::str(fc::ValueToJson(v));
+             });
+    compose.def(
+        "convert_layer_file",
+        [](const std::string& in, const std::string& out) {
+          auto ends = [&](const std::string& e) {
+            return out.size() >= e.size() && out.compare(out.size() - e.size(), e.size(), e) == 0;
+          };
+          if (!ends(".usda") && !ends(".usdc")) throw std::invalid_argument("output must end in .usda or .usdc");
+          fc::LayerCache cache;
+          std::string err;
+          auto layer = cache.Open(in, "", &err);
+          if (!layer) throw std::runtime_error(err.empty() ? "cannot read layer" : err);
+          if (ends(".usdc")) {
+            if (!freeusd::usdc::WriteCrateFile(layer->Data(), out, &err)) throw std::runtime_error(err);
+          } else {
+            std::ofstream f(out, std::ios::binary);
+            f << freeusd::usdc::ExportToUsda(layer->Data());
+            if (!f) throw std::runtime_error("cannot write " + out);
+          }
+        },
+        py::arg("in_path"), py::arg("out_path"));
+  }
 
   {
     auto tf = m.def_submodule("tf");

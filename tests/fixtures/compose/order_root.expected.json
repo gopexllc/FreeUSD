@@ -1,0 +1,5 @@
+{"errors":[],"prims":[{"path":"/X","specifier":0,"typeName":"","active":true,"kind":"","children":["A","D","B","C"],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/X/A","specifier":0,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/X/D","specifier":0,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/X/B","specifier":0,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/X/C","specifier":0,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}}]}

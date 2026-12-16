@@ -349,6 +349,14 @@ if(FREEUSD_BUILD_TESTS)
     set_target_properties(freeusd_c_usd_cross_language PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON LINKER_LANGUAGE CXX)
     add_test(NAME freeusd_c_usd_cross_language COMMAND freeusd_c_usd_cross_language)
 
+    add_executable(freeusd_c_compose_contract tests/c_compose_contract.c)
+    target_include_directories(freeusd_c_compose_contract PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(freeusd_c_compose_contract PRIVATE freeusd::c)
+    target_compile_definitions(
+      freeusd_c_compose_contract PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+    set_target_properties(freeusd_c_compose_contract PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON LINKER_LANGUAGE CXX)
+    add_test(NAME freeusd_c_compose_contract COMMAND freeusd_c_compose_contract)
+
     add_executable(freeusd_c_stage_composition_arcs tests/c_stage_composition_arcs.c)
     target_include_directories(freeusd_c_stage_composition_arcs PRIVATE "${PROJECT_SOURCE_DIR}/include")
     target_link_libraries(freeusd_c_stage_composition_arcs PRIVATE freeusd::c)
@@ -560,6 +568,7 @@ if(FREEUSD_BUILD_TESTS)
       _freeusd_assert_enabled_test_targets
       freeusd_c_smoke_test
       freeusd_c_usd_cross_language
+      freeusd_c_compose_contract
       freeusd_c_stage_composition_arcs
       freeusd_c_stage_open_from_file
       freeusd_c_stage_relocate

@@ -94,6 +94,21 @@ Semantic labels fixture: **`tests/fixtures/parity_semantics_labels.usda`**. Test
 | `usdSemantics` semantic label reads | yes | yes | yes | yes | no |
 | `usdUtils` flatten | C++ only | yes | n/a | n/a | n/a |
 
+## Composition engine contract
+
+The spec-driven composition engine (`freeusd::compose`) is exposed as `freeusd_composed_stage_*`
+in the C ABI, `freeusd.compose.ComposedStage` in Python, `OpenComposedStage` in Go,
+`ComposedStage` in Rust and D. Every binding opens `tests/fixtures/compose/<name>_root.usda` and
+checks that the JSON snapshot equals `<name>_root.expected.json` byte for byte (C:
+`tests/c_compose_contract.c`, Python: `tests/python/test_compose_contract.py`, Go:
+`bindings/go/compose_test.go`, Rust: `freeusd-sys` tests, D: `dub test`). After an intended
+engine change, regenerate the expected files with `build/src/freeusd_composedump` and check them
+against OpenUSD with `scripts/compose_openusd_conformance.py --fixtures tests/fixtures/compose`.
+
+The Go, Rust and D link lines need `-llz4`. If only `liblz4.so.1` is installed, point the linker
+at a directory with a `liblz4.so` symlink (for example `CGO_LDFLAGS=-L<dir>`,
+`RUSTFLAGS="-L <dir>"`, `LIBRARY_PATH=<dir>`).
+
 ## Adding more bindings
 
 New wrappers should target the **C ABI** only (no C++ ABI stability guarantees). Keep surface area small and mirror existing tests (version string + one USDA round-trip or attribute read) before exposing larger APIs. The Go package also includes **`OpenStageFromRootFile`** / **`PrimPathInUse`**, relocate, **prefixSubstitution**, **`customLayerData`**, **raw USDC section bytes**, **prim variant** helpers, composition helpers (**`ListFieldSampleTimes`**, **`HasFieldOpinion`**, prim arc list/has, composed prim **`customData`** / **kind** / **active**), **`usdShade`** preview-surface helpers, **`usdLux`** light-family sampling, **`usdVol`** OpenVDBAsset reads, **`usdPhysics`** PhysicsScene / RigidBodyAPI / CollisionAPI / MassAPI / FixedJoint reads, and the validated **`usdGeom`** engine subset on **`Stage`**: **`ComputeLocalTransformMatrix4d`**, **`ComputeLocalToWorldTransformMatrix4d`**, **`ComputeImageableVisibility`**, **`ComputeImageablePurpose`**, **`ComputeBoundableLocalBounds`**, **`ComputeBoundableWorldBounds`** (mirroring the C ABI). Rust exposes the same surface on **`Stage`**. D starts with a deliberately smaller C ABI-backed surface for stage open, prim validity, composed prim kind/active metadata, scalar/string reads, the validated `usdGeom` C ABI subset, `usdShade` preview-surface helpers, `usdLux` light-family sampling, `usdVol` OpenVDBAsset reads, and selected `usdPhysics` sample reads. Cross-language checks use **`tests/fixtures/parity_imageable.usda`** (aligned with **`freeusd_c_engine_integration`**) and **`usd_cross_language.usda`** for composition parity.
