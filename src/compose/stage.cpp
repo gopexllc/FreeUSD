@@ -530,6 +530,7 @@ struct ComposedStage::Impl {
   // Copy \p src's nodes into \p dst under node \p attach_parent (src node 0 becomes \p root_as).
   int Graft(PrimIndex* dst, const PrimIndex& src, int attach_parent, const PrimIndexNode& root_as) {
     const int base = static_cast<int>(dst->nodes.size());
+    const int src_depth = Depth(StripVariants(src.nodes[0].path));
     for (std::size_t i = 0; i < src.nodes.size(); ++i) {
       PrimIndexNode n = src.nodes[i];
       if (i == 0) {
@@ -543,6 +544,9 @@ struct ComposedStage::Impl {
         n.parent += base;
         for (int& c : n.children) c += base;
         n.offset = root_as.offset.Compose(n.offset);
+        // Depths count from the root of the index they now live in: an arc on the target prim
+        // itself was introduced where this arc was.
+        n.namespace_depth = std::max(1, root_as.namespace_depth - (src_depth - n.namespace_depth));
       }
       dst->nodes.push_back(std::move(n));
     }
@@ -1047,16 +1051,15 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     prim.name = path == "/" ? std::string() : LastElement(path);
     prim.parent = parent;
     prim.index = im.Get(stage->root_stack_, path, false);
+    std::set<std::pair<const LayerStack*, std::string>> sites;
     for (int ni : prim.index.strength_order) {
       const auto& n = prim.index.nodes[static_cast<std::size_t>(ni)];
       if (n.inert) continue;
+      // A site (layer stack and path) reached again through another node contributes once,
+      // at its strongest position. A layer that appears twice in one stack counts twice.
+      if (!sites.insert({n.stack, n.path}).second) continue;
       for (const auto& e : n.stack->layers) {
-        if (!e.layer->FindSpec(n.path)) continue;
-        // A site reached twice contributes once, at its strongest position.
-        const bool seen = std::any_of(prim.opinions.begin(), prim.opinions.end(), [&](const Opinion& o) {
-          return o.layer == e.layer.get() && o.path == n.path;
-        });
-        if (!seen) prim.opinions.push_back({e.layer.get(), n.path, ni, n.offset.Compose(e.offset)});
+        if (e.layer->FindSpec(n.path)) prim.opinions.push_back({e.layer.get(), n.path, ni, n.offset.Compose(e.offset)});
       }
     }
     const std::size_t me = stage->prims_.size();

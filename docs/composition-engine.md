@@ -51,7 +51,7 @@ Observed OpenUSD behavior was followed where the specification's pseudo code dif
 - Hand-written fixtures in `tests/fixtures/compose`: 5 of 5 match OpenUSD
   (`tests/compose_stage_test.cpp` checks them without OpenUSD).
 - Random generated scenes (sublayers with offsets, every arc type, variants, cycles, nested
-  namespaces): 191 of 199 match OpenUSD on seeds 0 to 199.
+  namespaces): 241 of 249 match OpenUSD on seeds 0 to 248.
 - Known gaps behind the remaining 8: specializes reached through references are not yet moved
   to the root of the index the way OpenUSD orders them, implied class arcs in deeply nested
   graphs, and OpenUSD culling arcs whose whole subtree has no specs, which can change what
