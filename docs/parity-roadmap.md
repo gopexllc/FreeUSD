@@ -99,3 +99,17 @@ All 15 libraries now have a complete data registry (every typed and API schema w
 ## Tracking
 
 Each checklist area has a GitHub issue labelled `parity`. Close an item when its matrix row reaches `implemented`; keep the issue open while any item in the area is open.
+
+### Parity report
+
+`scripts/parity_report.py` writes one Markdown page with every measurement: the test suite,
+core roadmap status counts, the legacy-stage-vs-engine differential, and (with
+`--oracle <python with usd-core>`) the OpenUSD black-box checks for USDC, the USDA corpus,
+composition fixtures, random composition scenes and the schema registry. The random-scene
+window moves each ISO week, so successive reports cover new scenes on top of a fixed baseline.
+The recurring loop (work order step 4) runs this report weekly and posts it.
+
+```bash
+python3 -m venv /tmp/oracle && /tmp/oracle/bin/pip install usd-core
+python3 scripts/parity_report.py --oracle /tmp/oracle/bin/python --seeds 100 --out report.md
+```
