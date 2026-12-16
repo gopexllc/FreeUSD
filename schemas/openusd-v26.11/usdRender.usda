@@ -1,0 +1,98 @@
+#usda 1.0
+# Schema data for usdRender reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class "RenderSettingsBase" (
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+    uniform token aspectRatioConformPolicy = "expandAperture" (
+        allowedTokens = ["expandAperture", "cropAperture", "adjustApertureWidth", "adjustApertureHeight", "adjustPixelAspectRatio"]
+    )
+    rel camera
+    uniform float4 dataWindowNDC = (0, 0, 1, 1)
+    uniform bool disableDepthOfField = 0
+    uniform bool disableMotionBlur = 0
+    uniform bool instantaneousShutter = 0
+    uniform float pixelAspectRatio = 1
+    uniform int2 resolution = (2048, 1080)
+}
+
+class RenderSettings "RenderSettings" (
+    customData = {
+        token baseSchema = "RenderSettingsBase"
+    }
+)
+{
+    uniform token aspectRatioConformPolicy = "expandAperture" (
+        allowedTokens = ["expandAperture", "cropAperture", "adjustApertureWidth", "adjustApertureHeight", "adjustPixelAspectRatio"]
+    )
+    rel camera
+    uniform float4 dataWindowNDC = (0, 0, 1, 1)
+    uniform bool disableDepthOfField = 0
+    uniform bool disableMotionBlur = 0
+    uniform token[] includedPurposes = ["default", "render"]
+    uniform bool instantaneousShutter = 0
+    uniform token[] materialBindingPurposes = ["full", ""] (
+        allowedTokens = ["full", "preview", ""]
+    )
+    uniform float pixelAspectRatio = 1
+    rel products
+    uniform token renderingColorSpace
+    uniform int2 resolution = (2048, 1080)
+}
+
+class RenderVar "RenderVar" (
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+    uniform token dataType = "color3f"
+    uniform string sourceName = ""
+    uniform token sourceType = "raw" (
+        allowedTokens = ["raw", "primvar", "lpe", "intrinsic"]
+    )
+}
+
+class RenderProduct "RenderProduct" (
+    customData = {
+        token baseSchema = "RenderSettingsBase"
+    }
+)
+{
+    uniform token aspectRatioConformPolicy = "expandAperture" (
+        allowedTokens = ["expandAperture", "cropAperture", "adjustApertureWidth", "adjustApertureHeight", "adjustPixelAspectRatio"]
+    )
+    rel camera
+    uniform float4 dataWindowNDC = (0, 0, 1, 1)
+    uniform bool disableDepthOfField = 0
+    uniform bool disableMotionBlur = 0
+    uniform bool instantaneousShutter = 0
+    rel orderedVars
+    uniform float pixelAspectRatio = 1
+    token productName = ""
+    uniform token productType = "raster" (
+        allowedTokens = ["raster", "deepRaster"]
+    )
+    uniform int2 resolution = (2048, 1080)
+}
+
+class RenderPass "RenderPass" (
+    apiSchemas = ["CollectionAPI:renderVisibility", "CollectionAPI:cameraVisibility", "CollectionAPI:prune", "CollectionAPI:matte"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["collection:cameraVisibility:includeRoot", "collection:renderVisibility:includeRoot"]
+        token baseSchema = "Typed"
+    }
+)
+{
+    uniform bool collection:cameraVisibility:includeRoot = 1
+    uniform bool collection:renderVisibility:includeRoot = 1
+    uniform string[] command
+    uniform asset fileName
+    rel inputPasses
+    uniform token passType
+    rel renderSource
+}

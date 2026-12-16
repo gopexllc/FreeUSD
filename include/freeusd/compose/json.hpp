@@ -21,11 +21,20 @@ namespace freeusd::compose {
 struct JsonOptions {
   /// Stage times at which every attribute is also evaluated ("at").
   std::vector<double> times = {-5, 0, 0.5, 1, 2.5, 7, 10, 13, 24, 100};
+  /// Also write per prim "isA" (typed schemas it is), "propertyNames" (authored and schema
+  /// defined) and "schemaValues" (each schema attribute's default-time value, fallback if not
+  /// authored). Off in the contract snapshots.
+  bool schema = false;
 };
 
 FREEUSD_API std::string ToJson(const ComposedStage& stage, const JsonOptions& options = {});
 
 /// One value as JSON (same encoding as ToJson).
 FREEUSD_API std::string ValueToJson(const Value& value);
+
+/// The schema registry as JSON: {"version", "schemas": [{"name", "library", "base", "kind",
+/// "builtinApiSchemas", "properties": [{"name", "relationship"} or {"name", "typeName",
+/// "uniform", "fallback", "allowedTokens"?}]}]}. Properties include inherited ones.
+FREEUSD_API std::string SchemaRegistryToJson();
 
 }  // namespace freeusd::compose

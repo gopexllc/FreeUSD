@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "freeusd/compose/schemaRegistry.hpp"
 #include "freeusd/usdc/value.hpp"
 
 namespace freeusd::compose {
@@ -152,7 +153,66 @@ std::string ToJson(const ComposedStage& stage, const JsonOptions& options) {
       out += ",\"connections\":" + List(stage.ResolveTargets(pp, "connectionPaths"));
       out += "}";
     }
-    out += "}" + rels + "}}";
+    out += "}" + rels + "}";
+    if (options.schema) {
+      const auto& reg = SchemaRegistry::Get();
+      std::vector<std::string> isa;
+      for (const auto& s : reg.Schemas()) {
+        if (s.kind != SchemaKind::SingleApplyAPI && s.kind != SchemaKind::MultipleApplyAPI &&
+            s.kind != SchemaKind::NonAppliedAPI && stage.IsA(p.path, s.name)) {
+          isa.push_back(s.name);
+        }
+      }
+      std::sort(isa.begin(), isa.end());
+      out += ",\"isA\":" + List(isa);
+      out += ",\"propertyNames\":" + List(stage.PropertyNames(p.path));
+      Value tn;
+      const std::string type = stage.ResolveField(p.path, "typeName", &tn) && !tn.strings.empty() ? tn.strings[0] : "";
+      out += ",\"schemaValues\":{";
+      bool fs = true;
+      for (const auto& d : reg.PrimDefinition(type, stage.AppliedApiSchemas(p.path))) {
+        if (d.relationship) continue;
+        Value dv;
+        const std::string pp = p.path + "." + d.name;
+        std::string j = "null";
+        if (stage.ResolveDefault(pp, &dv)) j = Json(dv);
+        else if (d.fallback) j = Json(*d.fallback);
+        out += (fs ? "" : ",") + Esc(d.name) + ":" + j;
+        fs = false;
+      }
+      out += "}";
+    }
+    out += "}";
+  }
+  out += "]}\n";
+  return out;
+}
+
+std::string SchemaRegistryToJson() {
+  const SchemaRegistry& reg = SchemaRegistry::Get();
+  std::string out = "{\"version\":" + Esc(SchemaRegistry::SourceVersion()) + ",\"schemas\":[";
+  bool first = true;
+  for (const auto& s : reg.Schemas()) {
+    out += first ? "" : ",";
+    first = false;
+    out += "{\"name\":" + Esc(s.name) + ",\"library\":" + Esc(s.library) + ",\"base\":" + Esc(s.base) +
+           ",\"kind\":" + Esc(SchemaKindName(s.kind)) + ",\"builtinApiSchemas\":" + List(s.builtin_api_schemas) +
+           ",\"properties\":[";
+    bool fp = true;
+    for (const auto& prop : s.properties) {
+      out += fp ? "" : ",";
+      fp = false;
+      out += "{\"name\":" + Esc(prop.name);
+      if (prop.relationship) {
+        out += ",\"relationship\":true}";
+        continue;
+      }
+      out += ",\"typeName\":" + Esc(prop.type_name) + ",\"uniform\":" + (prop.uniform ? "true" : "false") +
+             ",\"fallback\":" + (prop.fallback ? Json(*prop.fallback) : std::string("null"));
+      if (!prop.allowed_tokens.empty()) out += ",\"allowedTokens\":" + List(prop.allowed_tokens);
+      out += "}";
+    }
+    out += "]}";
   }
   out += "]}\n";
   return out;

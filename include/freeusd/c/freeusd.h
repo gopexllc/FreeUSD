@@ -1281,6 +1281,43 @@ FREEUSD_C_API int freeusd_composed_stage_specifier(const FreeusdComposedStage* s
 FREEUSD_C_API char* freeusd_composed_stage_value_at_time_json_utf8(const FreeusdComposedStage* stage,
                                                                    const char* attr_path_utf8, double time);
 
+/** Flags for @ref freeusd_composed_stage_to_json_ex_utf8. */
+#define FREEUSD_COMPOSE_JSON_SCHEMA 1u /**< add per prim "isA", "propertyNames", "schemaValues" */
+
+/** Like @ref freeusd_composed_stage_to_json_utf8 with options (FREEUSD_COMPOSE_JSON_* flags). */
+FREEUSD_C_API char* freeusd_composed_stage_to_json_ex_utf8(const FreeusdComposedStage* stage, unsigned flags);
+
+/**
+ * 1 when the prim's type is @p schema_name or derives from it (e.g. "Gprim"), 0 when not, -1 when
+ * the prim is not on the stage.
+ */
+FREEUSD_C_API int freeusd_composed_stage_is_a(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                              const char* schema_name_utf8);
+
+/**
+ * 1 when the prim has API schema @p api_name applied ("CollectionAPI" matches any instance,
+ * "CollectionAPI:lights" one instance; built-in API schemas count), 0 when not, -1 when the prim
+ * is not on the stage.
+ */
+FREEUSD_C_API int freeusd_composed_stage_has_api(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                                 const char* api_name_utf8);
+
+/**
+ * Like @ref freeusd_composed_stage_value_at_time_json_utf8, but falls back to the schema's
+ * fallback value when nothing is authored.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_value_or_fallback_json_utf8(const FreeusdComposedStage* stage,
+                                                                       const char* attr_path_utf8, double time);
+
+/** OpenUSD version the embedded schema data was taken from (static string, e.g. "26.11"). */
+FREEUSD_C_API const char* freeusd_schema_registry_version(void);
+
+/**
+ * The whole schema registry as JSON (see include/freeusd/compose/json.hpp,
+ * SchemaRegistryToJson). Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_schema_registry_json_utf8(void);
+
 /**
  * Convert a layer file between formats, chosen by extension: input .usda, .usdc or .usdz (its
  * root layer); output .usda or .usdc. Lossless between USDA and USDC.

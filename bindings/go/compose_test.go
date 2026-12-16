@@ -66,3 +66,41 @@ func TestComposedStageQueriesAndConvert(t *testing.T) {
 		t.Error("bad extension accepted")
 	}
 }
+
+func TestComposedStageSchema(t *testing.T) {
+	dir := filepath.Join("..", "..", "tests", "fixtures", "compose")
+	s, err := OpenComposedStage(filepath.Join(dir, "schema_root.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.SchemaJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := os.ReadFile(filepath.Join(dir, "schema_root.expected.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Error("schema snapshot differs from expected")
+	}
+	if isA, ok := s.IsA("/World/Ground", "Gprim"); !isA || !ok {
+		t.Error("IsA Gprim")
+	}
+	if _, ok := s.IsA("/Nope", "Typed"); ok {
+		t.Error("IsA on missing prim")
+	}
+	if has, _ := s.HasAPI("/World/Ground", "CollectionAPI:lights"); !has {
+		t.Error("HasAPI")
+	}
+	if v, ok := s.ValueOrFallbackJSON("/World/Ground.orientation", 0); !ok || v != `"rightHanded"` {
+		t.Errorf("ValueOrFallbackJSON = %q", v)
+	}
+	if SchemaRegistryVersion() != "26.11" {
+		t.Error("SchemaRegistryVersion")
+	}
+	if j, err := SchemaRegistryJSON(); err != nil || !strings.Contains(j, `"name":"Mesh"`) {
+		t.Error("SchemaRegistryJSON")
+	}
+}

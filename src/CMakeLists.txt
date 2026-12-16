@@ -55,11 +55,24 @@ target_include_directories(freeusd_usdz PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}
 target_link_libraries(freeusd_usdz PUBLIC freeusd_build_settings)
 set_target_properties(freeusd_usdz PROPERTIES EXPORT_NAME usdz)
 
-add_library(freeusd_compose STATIC compose/stage.cpp compose/json.cpp)
+set(FREEUSD_SCHEMA_DIR "${PROJECT_SOURCE_DIR}/schemas/openusd-v26.11")
+file(GLOB FREEUSD_SCHEMA_FILES CONFIGURE_DEPENDS "${FREEUSD_SCHEMA_DIR}/*.usda")
+set(FREEUSD_SCHEMA_DATA_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/schemaData.cpp")
+add_custom_command(
+  OUTPUT "${FREEUSD_SCHEMA_DATA_CPP}"
+  COMMAND "${CMAKE_COMMAND}" -DSCHEMA_DIR=${FREEUSD_SCHEMA_DIR} -DOUT=${FREEUSD_SCHEMA_DATA_CPP}
+          -P "${PROJECT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
+  DEPENDS ${FREEUSD_SCHEMA_FILES} "${PROJECT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
+  COMMENT "Embedding OpenUSD v26.11 schema data")
+add_library(freeusd_compose STATIC compose/stage.cpp compose/json.cpp compose/schemaRegistry.cpp
+                                   "${FREEUSD_SCHEMA_DATA_CPP}")
 add_library(freeusd::compose ALIAS freeusd_compose)
 target_include_directories(freeusd_compose PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_compose PUBLIC freeusd_build_settings freeusd_usdc freeusd_usdz)
 set_target_properties(freeusd_compose PROPERTIES EXPORT_NAME compose)
+
+add_executable(freeusd_schemagen "${PROJECT_SOURCE_DIR}/tools/schemagen/main.cpp")
+target_link_libraries(freeusd_schemagen PRIVATE freeusd_usdc)
 
 add_executable(freeusd_composedump "${PROJECT_SOURCE_DIR}/tools/composedump/main.cpp")
 target_link_libraries(freeusd_composedump PRIVATE freeusd_compose)

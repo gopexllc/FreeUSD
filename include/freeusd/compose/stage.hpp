@@ -63,6 +63,9 @@ class FREEUSD_API LayerCache {
   std::map<std::string, std::string> failures_;
 };
 
+/// Dictionary order used for property names: case-insensitive, digit runs by value, then case.
+FREEUSD_API bool DictionaryLess(const std::string& a, const std::string& b);
+
 struct LayerOffset {
   double offset = 0.0;
   double scale = 1.0;
@@ -193,6 +196,25 @@ class FREEUSD_API ComposedStage {
 
   /// Property spec form at a path ("attribute", "relationship" or empty).
   std::string PropertyKind(const std::string& prop_path) const;
+
+  // ---- schemas (see schemaRegistry.hpp) ----
+
+  /// Composed apiSchemas of a prim ("Name" or "Name:instance"), authored order.
+  std::vector<std::string> AppliedApiSchemas(const std::string& prim_path) const;
+
+  /// True when the prim's type name is \p schema or derives from it.
+  bool IsA(const std::string& prim_path, const std::string& schema) const;
+
+  /// True when \p api (optionally "Name:instance") is applied, directly or as a built-in API
+  /// schema of the prim's type or of another applied schema.
+  bool HasAPI(const std::string& prim_path, const std::string& api) const;
+
+  /// Property names: authored ones plus those the prim's schemas define, dictionary-sorted.
+  std::vector<std::string> PropertyNames(const std::string& prim_path) const;
+
+  /// Value at a stage time, falling back to the schema's fallback value when nothing is
+  /// authored (what OpenUSD's attribute Get returns).
+  bool ResolveAtTimeOrFallback(const std::string& attr_path, double time, Value* out) const;
 
   /// Opinions for any path (prim or property), strong to weak.
   std::vector<Opinion> OpinionsFor(const std::string& path) const;

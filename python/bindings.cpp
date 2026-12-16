@@ -30,6 +30,7 @@
 #include "freeusd/tf/token.hpp"
 #include "freeusd/trace/collector.hpp"
 #include "freeusd/compose/json.hpp"
+#include "freeusd/compose/schemaRegistry.hpp"
 #include "freeusd/compose/stage.hpp"
 #include "freeusd/usd/crateFile.hpp"
 #include "freeusd/usdc/usdaExport.hpp"
@@ -403,7 +404,32 @@ PYBIND11_MODULE(_native, m) {
               return s;
             },
             py::arg("path"), py::arg("load_payloads") = true)
-        .def("to_json", [](const fc::ComposedStage& s) { return fc::ToJson(s); })
+        .def(
+            "to_json",
+            [](const fc::ComposedStage& s, bool schema) {
+              fc::JsonOptions o;
+              o.schema = schema;
+              return fc::ToJson(s, o);
+            },
+            py::arg("schema") = false)
+        .def("is_a",
+             [](const fc::ComposedStage& s, const std::string& path, const std::string& schema) -> py::object {
+               if (!s.GetPrim(path)) return py::none();
+               return py::bool_(s.IsA(path, schema));
+             })
+        .def("has_api",
+             [](const fc::ComposedStage& s, const std::string& path, const std::string& api) -> py::object {
+               if (!s.GetPrim(path)) return py::none();
+               return py::bool_(s.HasAPI(path, api));
+             })
+        .def("applied_api_schemas", &fc::ComposedStage::AppliedApiSchemas)
+        .def("property_names", &fc::ComposedStage::PropertyNames)
+        .def("value_or_fallback_json",
+             [](const fc::ComposedStage& s, const std::string& attr, double time) -> py::object {
+               freeusd::usdc::Value v;
+               if (!s.ResolveAtTimeOrFallback(attr, time, &v)) return py::none();
+               return py::str(fc::ValueToJson(v));
+             })
         .def("errors", [](const fc::ComposedStage& s) { return s.Errors(); })
         .def("prim_paths",
              [](const fc::ComposedStage& s) {
@@ -423,6 +449,8 @@ PYBIND11_MODULE(_native, m) {
                if (!s.ResolveAtTime(attr, time, &v)) return py::none();
                return py::str(fc::ValueToJson(v));
              });
+    compose.def("schema_registry_json", []() { return fc::SchemaRegistryToJson(); });
+    compose.attr("SCHEMA_REGISTRY_VERSION") = fc::SchemaRegistry::SourceVersion();
     compose.def(
         "convert_layer_file",
         [](const std::string& in, const std::string& out) {

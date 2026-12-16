@@ -105,6 +105,12 @@ checks that the JSON snapshot equals `<name>_root.expected.json` byte for byte (
 engine change, regenerate the expected files with `build/src/freeusd_composedump` and check them
 against OpenUSD with `scripts/compose_openusd_conformance.py --fixtures tests/fixtures/compose`.
 
+The schema registry is part of the same contract: `tests/fixtures/compose/schema_root.usda`
+with the schema flag (`FREEUSD_COMPOSE_JSON_SCHEMA`; Python `to_json(schema=True)`, Go
+`SchemaJSON`, Rust `to_schema_json`, D `toSchemaJson`) must equal `schema_root.expected.json`,
+and every binding exposes `is_a`, `has_api`, value-or-fallback and the registry JSON. See
+[docs/schema-registry.md](../docs/schema-registry.md).
+
 The Go, Rust and D link lines need `-llz4`. If only `liblz4.so.1` is installed, point the linker
 at a directory with a `liblz4.so` symlink (for example `CGO_LDFLAGS=-L<dir>`,
 `RUSTFLAGS="-L <dir>"`, `LIBRARY_PATH=<dir>`).

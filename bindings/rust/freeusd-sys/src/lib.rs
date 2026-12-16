@@ -3847,6 +3847,38 @@ extern "C" {
         in_path_utf8: *const c_char,
         out_path_utf8: *const c_char,
     ) -> c_int;
+    fn freeusd_composed_stage_to_json_ex_utf8(
+        stage: *const FreeusdComposedStage,
+        flags: std::os::raw::c_uint,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_is_a(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        schema_name_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_has_api(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        api_name_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_value_or_fallback_json_utf8(
+        stage: *const FreeusdComposedStage,
+        attr_path_utf8: *const c_char,
+        time: c_double,
+    ) -> *mut c_char;
+    fn freeusd_schema_registry_version() -> *const c_char;
+    fn freeusd_schema_registry_json_utf8() -> *mut c_char;
+}
+
+/// `FREEUSD_COMPOSE_JSON_SCHEMA`: add per prim "isA", "propertyNames", "schemaValues".
+const COMPOSE_JSON_SCHEMA: std::os::raw::c_uint = 1;
+
+fn tri_state(r: c_int) -> Option<bool> {
+    if r < 0 {
+        None
+    } else {
+        Some(r == 1)
+    }
 }
 
 fn take_c_string(p: *mut c_char) -> Option<String> {
@@ -3926,10 +3958,54 @@ impl ComposedStage {
     }
 }
 
+impl ComposedStage {
+    /// Snapshot with the schema fields per prim (same text as every other binding).
+    pub fn to_schema_json(&self) -> Option<String> {
+        take_c_string(unsafe {
+            freeusd_composed_stage_to_json_ex_utf8(self.ptr, COMPOSE_JSON_SCHEMA)
+        })
+    }
+
+    /// Whether the prim's type is `schema` or derives from it; None when the prim is missing.
+    pub fn is_a(&self, prim_path: &str, schema: &str) -> Option<bool> {
+        let p = CString::new(prim_path).ok()?;
+        let s = CString::new(schema).ok()?;
+        tri_state(unsafe { freeusd_composed_stage_is_a(self.ptr, p.as_ptr(), s.as_ptr()) })
+    }
+
+    /// Whether an API schema ("CollectionAPI" or "CollectionAPI:name") is applied; None when
+    /// the prim is missing.
+    pub fn has_api(&self, prim_path: &str, api: &str) -> Option<bool> {
+        let p = CString::new(prim_path).ok()?;
+        let a = CString::new(api).ok()?;
+        tri_state(unsafe { freeusd_composed_stage_has_api(self.ptr, p.as_ptr(), a.as_ptr()) })
+    }
+
+    /// Like `value_at_time_json`, falling back to the schema's fallback value.
+    pub fn value_or_fallback_json(&self, attr_path: &str, time: f64) -> Option<String> {
+        let c = CString::new(attr_path).ok()?;
+        take_c_string(unsafe {
+            freeusd_composed_stage_value_or_fallback_json_utf8(self.ptr, c.as_ptr(), time)
+        })
+    }
+}
+
 impl Drop for ComposedStage {
     fn drop(&mut self) {
         unsafe { freeusd_composed_stage_free(self.ptr) };
     }
+}
+
+/// OpenUSD version the embedded schema data comes from (e.g. "26.11").
+pub fn schema_registry_version() -> String {
+    unsafe { CStr::from_ptr(freeusd_schema_registry_version()) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The whole schema registry as JSON.
+pub fn schema_registry_json() -> Option<String> {
+    take_c_string(unsafe { freeusd_schema_registry_json_utf8() })
 }
 
 /// Convert .usda/.usdc/.usdz input to .usda or .usdc output (chosen by extension).
@@ -3966,6 +4042,32 @@ mod tests {
             assert_eq!(stage.to_json().as_deref(), Some(want.as_str()), "{name}");
             assert!(stage.errors().is_empty(), "{name}");
         }
+    }
+
+    #[test]
+    fn composed_stage_schema() {
+        let root = fixture_path("compose/schema_root.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        let want =
+            std::fs::read_to_string(fixture_path("compose/schema_root.expected.json")).unwrap();
+        assert_eq!(stage.to_schema_json().as_deref(), Some(want.as_str()));
+        assert_eq!(stage.is_a("/World/Ground", "Gprim"), Some(true));
+        assert_eq!(stage.is_a("/World/Group", "Xformable"), Some(false));
+        assert_eq!(stage.is_a("/Nope", "Typed"), None);
+        assert_eq!(
+            stage.has_api("/World/Ground", "CollectionAPI:lights"),
+            Some(true)
+        );
+        assert_eq!(
+            stage
+                .value_or_fallback_json("/World/Ground.orientation", 0.0)
+                .as_deref(),
+            Some("\"rightHanded\"")
+        );
+        assert_eq!(schema_registry_version(), "26.11");
+        assert!(schema_registry_json()
+            .unwrap()
+            .contains("\"name\":\"Mesh\""));
     }
 
     #[test]

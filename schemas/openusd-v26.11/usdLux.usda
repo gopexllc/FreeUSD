@@ -1,0 +1,530 @@
+#usda 1.0
+# Schema data for usdLux reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class "LightAPI" (
+    apiSchemas = ["CollectionAPI:lightLink", "CollectionAPI:shadowLink"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["collection:lightLink:includeRoot", "collection:shadowLink:includeRoot"]
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform bool collection:lightLink:includeRoot = 1
+    uniform bool collection:shadowLink:includeRoot = 1
+    color3f inputs:color = (1, 1, 1) (
+        displayGroup = "Basic"
+        displayName = "Color"
+    )
+    float inputs:colorTemperature = 6500 (
+        displayGroup = "Basic"
+        displayName = "Color Temperature"
+    )
+    float inputs:diffuse = 1 (
+        displayGroup = "Refine"
+        displayName = "Diffuse Multiplier"
+    )
+    bool inputs:enableColorTemperature = 0 (
+        displayGroup = "Basic"
+        displayName = "Enable Color Temperature"
+    )
+    float inputs:exposure = 0 (
+        displayGroup = "Basic"
+        displayName = "Exposure"
+    )
+    float inputs:intensity = 1 (
+        displayGroup = "Basic"
+        displayName = "Intensity"
+    )
+    bool inputs:normalize = 0 (
+        displayGroup = "Advanced"
+        displayName = "Normalize Power"
+    )
+    float inputs:specular = 1 (
+        displayGroup = "Refine"
+        displayName = "Specular Multiplier"
+    )
+    rel light:filters
+    uniform token light:materialSyncMode = "noMaterialResponse" (
+        allowedTokens = ["materialGlowTintsLight", "independent", "noMaterialResponse"]
+        displayGroup = "Geometry"
+        displayName = "Material Sync Mode"
+    )
+    uniform token light:shaderId = "" (
+        displayGroup = "Internal"
+    )
+}
+
+class "MeshLightAPI" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:materialSyncMode", "light:shaderId"]
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform token light:materialSyncMode = "materialGlowTintsLight"
+    uniform token light:shaderId = "MeshLight"
+}
+
+class "VolumeLightAPI" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:materialSyncMode", "light:shaderId"]
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform token light:materialSyncMode = "materialGlowTintsLight"
+    uniform token light:shaderId = "VolumeLight"
+}
+
+class "LightListAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    rel lightList
+    token lightList:cacheBehavior (
+        allowedTokens = ["consumeAndHalt", "consumeAndContinue", "ignore"]
+    )
+}
+
+class "ListAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    rel lightList
+    token lightList:cacheBehavior (
+        allowedTokens = ["consumeAndHalt", "consumeAndContinue", "ignore"]
+    )
+}
+
+class "ShapingAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    float inputs:shaping:cone:angle = 90 (
+        displayGroup = "Shaping"
+        displayName = "Cone Angle"
+    )
+    float inputs:shaping:cone:softness = 0 (
+        displayGroup = "Shaping"
+        displayName = "Cone Softness"
+    )
+    float inputs:shaping:focus = 0 (
+        displayGroup = "Shaping"
+        displayName = "Emission Focus"
+    )
+    color3f inputs:shaping:focusTint = (0, 0, 0) (
+        displayGroup = "Shaping"
+        displayName = "Emission Focus Tint"
+    )
+    float inputs:shaping:ies:angleScale = 0 (
+        displayGroup = "Shaping"
+        displayName = "Profile Scale"
+    )
+    asset inputs:shaping:ies:file (
+        displayGroup = "Shaping"
+        displayName = "IES Profile"
+    )
+    bool inputs:shaping:ies:normalize = 0 (
+        displayGroup = "Shaping"
+        displayName = "Profile Normalization"
+    )
+}
+
+class "ShadowAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    color3f inputs:shadow:color = (0, 0, 0) (
+        displayGroup = "Shadows"
+        displayName = "Shadow Color"
+    )
+    float inputs:shadow:distance = -1 (
+        displayGroup = "Shadows"
+        displayName = "Shadow Max Distance"
+    )
+    bool inputs:shadow:enable = 1 (
+        displayGroup = "Shadows"
+        displayName = "Enable Shadows"
+    )
+    float inputs:shadow:falloff = -1 (
+        displayGroup = "Shadows"
+        displayName = "Shadow Falloff"
+    )
+    float inputs:shadow:falloffGamma = 1 (
+        displayGroup = "Shadows"
+        displayName = "Shadow Falloff Gamma"
+    )
+}
+
+class LightFilter "LightFilter" (
+    apiSchemas = ["CollectionAPI:filterLink"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["collection:filterLink:includeRoot"]
+        token baseSchema = "Xformable"
+    }
+)
+{
+    uniform bool collection:filterLink:includeRoot = 1
+    uniform token lightFilter:shaderId = "" (
+        displayGroup = "Internal"
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class "BoundableLightBase" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token baseSchema = "Boundable"
+    }
+)
+{
+    float3[] extent
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class "NonboundableLightBase" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token baseSchema = "Xformable"
+    }
+)
+{
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class DistantLight "DistantLight" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["inputs:intensity", "light:shaderId"]
+        token baseSchema = "NonboundableLightBase"
+    }
+)
+{
+    float inputs:angle = 0.53 (
+        displayGroup = "Basic"
+        displayName = "Angle Extent"
+    )
+    float inputs:intensity = 50000
+    uniform token light:shaderId = "DistantLight"
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class DiskLight "DiskLight" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:shaderId"]
+        token baseSchema = "BoundableLightBase"
+    }
+)
+{
+    float3[] extent
+    float inputs:radius = 0.5 (
+        displayGroup = "Geometry"
+        displayName = "Radius"
+    )
+    uniform token light:shaderId = "DiskLight"
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class RectLight "RectLight" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:shaderId"]
+        token baseSchema = "BoundableLightBase"
+    }
+)
+{
+    float3[] extent
+    float inputs:height = 1 (
+        displayGroup = "Geometry"
+        displayName = "Height"
+    )
+    asset inputs:texture:file (
+        displayGroup = "Basic"
+        displayName = "Color Map"
+    )
+    float inputs:width = 1 (
+        displayGroup = "Geometry"
+        displayName = "Width"
+    )
+    uniform token light:shaderId = "RectLight"
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class SphereLight "SphereLight" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:shaderId"]
+        token baseSchema = "BoundableLightBase"
+    }
+)
+{
+    float3[] extent
+    float inputs:radius = 0.5 (
+        displayGroup = "Geometry"
+        displayName = "Radius"
+    )
+    uniform token light:shaderId = "SphereLight"
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    bool treatAsPoint = 0 (
+        displayGroup = "Advanced"
+        displayName = "Treat As Point"
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class CylinderLight "CylinderLight" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:shaderId"]
+        token baseSchema = "BoundableLightBase"
+    }
+)
+{
+    float3[] extent
+    float inputs:length = 1 (
+        displayGroup = "Geometry"
+        displayName = "Length"
+    )
+    float inputs:radius = 0.5 (
+        displayGroup = "Geometry"
+        displayName = "Radius"
+    )
+    uniform token light:shaderId = "CylinderLight"
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    bool treatAsLine = 0 (
+        displayGroup = "Advanced"
+        displayName = "Treat As Line"
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class GeometryLight "GeometryLight" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:shaderId"]
+        token baseSchema = "NonboundableLightBase"
+    }
+)
+{
+    rel geometry
+    uniform token light:shaderId = "GeometryLight"
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class DomeLight "DomeLight" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:shaderId"]
+        token baseSchema = "NonboundableLightBase"
+    }
+)
+{
+    float guideRadius = 100000 (
+        displayGroup = "Guides"
+        displayName = "Radius"
+    )
+    asset inputs:texture:file (
+        displayGroup = "Basic"
+        displayName = "Color Map"
+    )
+    token inputs:texture:format = "automatic" (
+        allowedTokens = ["automatic", "latlong", "mirroredBall", "angular", "cubeMapVerticalCross"]
+        displayGroup = "Basic"
+        displayName = "Color Map Format"
+    )
+    uniform token light:shaderId = "DomeLight"
+    rel portals
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class DomeLight_1 "DomeLight_1" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:shaderId"]
+        token baseSchema = "NonboundableLightBase"
+    }
+)
+{
+    float guideRadius = 100000 (
+        displayGroup = "Guides"
+        displayName = "Radius"
+    )
+    asset inputs:texture:file (
+        displayGroup = "Basic"
+        displayName = "Color Map"
+    )
+    token inputs:texture:format = "automatic" (
+        allowedTokens = ["automatic", "latlong", "mirroredBall", "angular", "cubeMapVerticalCross"]
+        displayGroup = "Basic"
+        displayName = "Color Map Format"
+    )
+    uniform token light:shaderId = "DomeLight"
+    uniform token poleAxis = "scene" (
+        allowedTokens = ["scene", "Y", "Z"]
+        displayGroup = "Advanced"
+        displayName = "Pole Axis"
+    )
+    rel portals
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class PortalLight "PortalLight" (
+    apiSchemas = ["LightAPI"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["light:shaderId"]
+        token baseSchema = "BoundableLightBase"
+    }
+)
+{
+    float3[] extent
+    float inputs:height = 1 (
+        displayGroup = "Geometry"
+        displayName = "Height"
+    )
+    float inputs:width = 1 (
+        displayGroup = "Geometry"
+        displayName = "Width"
+    )
+    uniform token light:shaderId = "PortalLight"
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class PluginLight "PluginLight" (
+    apiSchemas = ["NodeDefAPI", "LightAPI"]
+    customData = {
+        token baseSchema = "Xformable"
+    }
+)
+{
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class PluginLightFilter "PluginLightFilter" (
+    apiSchemas = ["NodeDefAPI", "CollectionAPI:filterLink"]
+    customData = {
+        token[] apiSchemaOverridePropertyNames = ["collection:filterLink:includeRoot"]
+        token baseSchema = "LightFilter"
+    }
+)
+{
+    uniform bool collection:filterLink:includeRoot = 1
+    uniform token lightFilter:shaderId = "" (
+        displayGroup = "Internal"
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}

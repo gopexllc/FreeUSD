@@ -49,6 +49,7 @@
 #include "freeusd/usdUtils/engineScene.hpp"
 #include "freeusd/usdVol/openVdbAsset.hpp"
 #include "freeusd/compose/json.hpp"
+#include "freeusd/compose/schemaRegistry.hpp"
 #include "freeusd/compose/stage.hpp"
 #include "freeusd/usdc/usdaExport.hpp"
 #include "freeusd/usdc/writer.hpp"
@@ -4960,6 +4961,63 @@ char* freeusd_composed_stage_value_at_time_json_utf8(const FreeusdComposedStage*
   }
   clear_error();
   return dup_cstr(freeusd::compose::ValueToJson(v));
+}
+
+char* freeusd_composed_stage_to_json_ex_utf8(const FreeusdComposedStage* stage, unsigned flags) {
+  if (!stage || !stage->inner) {
+    set_error("freeusd_composed_stage_to_json_ex_utf8: null stage");
+    return nullptr;
+  }
+  try {
+    clear_error();
+    freeusd::compose::JsonOptions options;
+    options.schema = (flags & FREEUSD_COMPOSE_JSON_SCHEMA) != 0;
+    return dup_cstr(freeusd::compose::ToJson(*stage->inner, options));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+int freeusd_composed_stage_is_a(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                const char* schema_name_utf8) {
+  if (!stage || !stage->inner || !prim_path_utf8 || !schema_name_utf8 || !stage->inner->GetPrim(prim_path_utf8))
+    return -1;
+  return stage->inner->IsA(prim_path_utf8, schema_name_utf8) ? 1 : 0;
+}
+
+int freeusd_composed_stage_has_api(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                   const char* api_name_utf8) {
+  if (!stage || !stage->inner || !prim_path_utf8 || !api_name_utf8 || !stage->inner->GetPrim(prim_path_utf8))
+    return -1;
+  return stage->inner->HasAPI(prim_path_utf8, api_name_utf8) ? 1 : 0;
+}
+
+char* freeusd_composed_stage_value_or_fallback_json_utf8(const FreeusdComposedStage* stage,
+                                                         const char* attr_path_utf8, double time) {
+  if (!stage || !stage->inner || !attr_path_utf8) {
+    set_error("freeusd_composed_stage_value_or_fallback_json_utf8: null argument");
+    return nullptr;
+  }
+  freeusd::usdc::Value v;
+  if (!stage->inner->ResolveAtTimeOrFallback(attr_path_utf8, time, &v)) {
+    set_error("no value");
+    return nullptr;
+  }
+  clear_error();
+  return dup_cstr(freeusd::compose::ValueToJson(v));
+}
+
+const char* freeusd_schema_registry_version(void) { return freeusd::compose::SchemaRegistry::SourceVersion(); }
+
+char* freeusd_schema_registry_json_utf8(void) {
+  try {
+    clear_error();
+    return dup_cstr(freeusd::compose::SchemaRegistryToJson());
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
 }
 
 int freeusd_layer_convert_file_utf8(const char* in_path_utf8, const char* out_path_utf8) {

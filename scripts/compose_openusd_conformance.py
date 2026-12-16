@@ -63,6 +63,7 @@ def oracle_dump(root, load_payloads=True):
 
 
 def close(a, b):
+    if type(a) is type(b) and not isinstance(a, (list, dict)) and a == b: return True
     if isinstance(a, bool) or isinstance(b, bool): return int(a) == int(b)
     if isinstance(a, (int, float)) and isinstance(b, (int, float)):
         if isinstance(a, float) and math.isnan(a): return isinstance(b, float) and math.isnan(b)

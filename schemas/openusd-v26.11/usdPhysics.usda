@@ -1,0 +1,519 @@
+#usda 1.0
+# Schema data for usdPhysics reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class PhysicsScene "PhysicsScene" (
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+    vector3f physics:gravityDirection = (0, 0, 0) (
+        displayName = "Gravity Direction"
+    )
+    float physics:gravityMagnitude = -inf (
+        displayName = "Gravity Magnitude"
+    )
+}
+
+class "PhysicsRigidBodyAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    vector3f physics:angularVelocity = (0, 0, 0) (
+        displayName = "Angular Velocity"
+    )
+    bool physics:kinematicEnabled = 0 (
+        displayName = "Kinematic Enabled"
+    )
+    bool physics:rigidBodyEnabled = 1 (
+        displayName = "Rigid Body Enabled"
+    )
+    rel physics:simulationOwner (
+        displayName = "Simulation Owner"
+    )
+    uniform bool physics:startsAsleep = 0 (
+        displayName = "Starts as Asleep"
+    )
+    vector3f physics:velocity = (0, 0, 0) (
+        displayName = "Linear Velocity"
+    )
+}
+
+class "PhysicsMassAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    point3f physics:centerOfMass = (-inf, -inf, -inf) (
+        displayName = "Center of Mass"
+    )
+    float physics:density = 0 (
+        displayName = "Density"
+    )
+    float3 physics:diagonalInertia = (0, 0, 0) (
+        displayName = "Diagonal Inertia"
+    )
+    float physics:mass = 0 (
+        displayName = "Mass"
+    )
+    quatf physics:principalAxes = (0, 0, 0, 0) (
+        displayName = "Principal Axes"
+    )
+}
+
+class "PhysicsCollisionAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    bool physics:collisionEnabled = 1 (
+        displayName = "Collision Enabled"
+    )
+    rel physics:simulationOwner (
+        displayName = "Simulation Owner"
+    )
+}
+
+class "PhysicsMeshCollisionAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform token physics:approximation = "none" (
+        allowedTokens = ["none", "convexDecomposition", "convexHull", "boundingSphere", "boundingCube", "meshSimplification"]
+        displayName = "Approximation"
+    )
+}
+
+class "PhysicsMaterialAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    float physics:density = 0 (
+        displayName = "Density"
+    )
+    float physics:dynamicFriction = 0 (
+        displayName = "Dynamic Friction"
+    )
+    float physics:restitution = 0 (
+        displayName = "Restitution"
+    )
+    float physics:staticFriction = 0 (
+        displayName = "Static Friction"
+    )
+}
+
+class PhysicsCollisionGroup "PhysicsCollisionGroup" (
+    apiSchemas = ["CollectionAPI:colliders"]
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+    rel physics:filteredGroups (
+        displayName = "Filtered Groups"
+    )
+    bool physics:invertFilteredGroups (
+        displayName = "Invert Filtered Groups"
+    )
+    string physics:mergeGroup (
+        displayName = "Merge With Groups"
+    )
+}
+
+class "PhysicsFilteredPairsAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    rel physics:filteredPairs (
+        displayName = "Filtered Pairs"
+    )
+}
+
+class PhysicsJoint "PhysicsJoint" (
+    customData = {
+        token baseSchema = "Imageable"
+    }
+)
+{
+    rel physics:body0 (
+        displayName = "Body 0"
+    )
+    rel physics:body1 (
+        displayName = "Body 1"
+    )
+    float physics:breakForce = inf (
+        displayName = "Break Force"
+    )
+    float physics:breakTorque = inf (
+        displayName = "Break Torque"
+    )
+    bool physics:collisionEnabled = 0 (
+        displayName = "Collision Enabled"
+    )
+    uniform bool physics:excludeFromArticulation = 0 (
+        displayName = "Exclude From Articulation"
+    )
+    bool physics:jointEnabled = 1 (
+        displayName = "Joint Enabled"
+    )
+    point3f physics:localPos0 = (0, 0, 0) (
+        displayName = "Local Position 0"
+    )
+    point3f physics:localPos1 = (0, 0, 0) (
+        displayName = "Local Position 1"
+    )
+    quatf physics:localRot0 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 0"
+    )
+    quatf physics:localRot1 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 1"
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+}
+
+class PhysicsRevoluteJoint "PhysicsRevoluteJoint" (
+    customData = {
+        token baseSchema = "PhysicsJoint"
+    }
+)
+{
+    uniform token physics:axis = "X" (
+        allowedTokens = ["X", "Y", "Z"]
+        displayName = "Axis"
+    )
+    rel physics:body0 (
+        displayName = "Body 0"
+    )
+    rel physics:body1 (
+        displayName = "Body 1"
+    )
+    float physics:breakForce = inf (
+        displayName = "Break Force"
+    )
+    float physics:breakTorque = inf (
+        displayName = "Break Torque"
+    )
+    bool physics:collisionEnabled = 0 (
+        displayName = "Collision Enabled"
+    )
+    uniform bool physics:excludeFromArticulation = 0 (
+        displayName = "Exclude From Articulation"
+    )
+    bool physics:jointEnabled = 1 (
+        displayName = "Joint Enabled"
+    )
+    point3f physics:localPos0 = (0, 0, 0) (
+        displayName = "Local Position 0"
+    )
+    point3f physics:localPos1 = (0, 0, 0) (
+        displayName = "Local Position 1"
+    )
+    quatf physics:localRot0 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 0"
+    )
+    quatf physics:localRot1 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 1"
+    )
+    float physics:lowerLimit = -inf (
+        displayName = "Lower Limit"
+    )
+    float physics:upperLimit = inf (
+        displayName = "Upper Limit"
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+}
+
+class PhysicsPrismaticJoint "PhysicsPrismaticJoint" (
+    customData = {
+        token baseSchema = "PhysicsJoint"
+    }
+)
+{
+    uniform token physics:axis = "X" (
+        allowedTokens = ["X", "Y", "Z"]
+        displayName = "Axis"
+    )
+    rel physics:body0 (
+        displayName = "Body 0"
+    )
+    rel physics:body1 (
+        displayName = "Body 1"
+    )
+    float physics:breakForce = inf (
+        displayName = "Break Force"
+    )
+    float physics:breakTorque = inf (
+        displayName = "Break Torque"
+    )
+    bool physics:collisionEnabled = 0 (
+        displayName = "Collision Enabled"
+    )
+    uniform bool physics:excludeFromArticulation = 0 (
+        displayName = "Exclude From Articulation"
+    )
+    bool physics:jointEnabled = 1 (
+        displayName = "Joint Enabled"
+    )
+    point3f physics:localPos0 = (0, 0, 0) (
+        displayName = "Local Position 0"
+    )
+    point3f physics:localPos1 = (0, 0, 0) (
+        displayName = "Local Position 1"
+    )
+    quatf physics:localRot0 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 0"
+    )
+    quatf physics:localRot1 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 1"
+    )
+    float physics:lowerLimit = -inf (
+        displayName = "Lower Limit"
+    )
+    float physics:upperLimit = inf (
+        displayName = "Upper Limit"
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+}
+
+class PhysicsSphericalJoint "PhysicsSphericalJoint" (
+    customData = {
+        token baseSchema = "PhysicsJoint"
+    }
+)
+{
+    uniform token physics:axis = "X" (
+        allowedTokens = ["X", "Y", "Z"]
+        displayName = "Axis"
+    )
+    rel physics:body0 (
+        displayName = "Body 0"
+    )
+    rel physics:body1 (
+        displayName = "Body 1"
+    )
+    float physics:breakForce = inf (
+        displayName = "Break Force"
+    )
+    float physics:breakTorque = inf (
+        displayName = "Break Torque"
+    )
+    bool physics:collisionEnabled = 0 (
+        displayName = "Collision Enabled"
+    )
+    float physics:coneAngle0Limit = -1 (
+        displayName = "Cone Angle0 Limit"
+    )
+    float physics:coneAngle1Limit = -1 (
+        displayName = "Cone Angle1 Limit"
+    )
+    uniform bool physics:excludeFromArticulation = 0 (
+        displayName = "Exclude From Articulation"
+    )
+    bool physics:jointEnabled = 1 (
+        displayName = "Joint Enabled"
+    )
+    point3f physics:localPos0 = (0, 0, 0) (
+        displayName = "Local Position 0"
+    )
+    point3f physics:localPos1 = (0, 0, 0) (
+        displayName = "Local Position 1"
+    )
+    quatf physics:localRot0 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 0"
+    )
+    quatf physics:localRot1 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 1"
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+}
+
+class PhysicsDistanceJoint "PhysicsDistanceJoint" (
+    customData = {
+        token baseSchema = "PhysicsJoint"
+    }
+)
+{
+    rel physics:body0 (
+        displayName = "Body 0"
+    )
+    rel physics:body1 (
+        displayName = "Body 1"
+    )
+    float physics:breakForce = inf (
+        displayName = "Break Force"
+    )
+    float physics:breakTorque = inf (
+        displayName = "Break Torque"
+    )
+    bool physics:collisionEnabled = 0 (
+        displayName = "Collision Enabled"
+    )
+    uniform bool physics:excludeFromArticulation = 0 (
+        displayName = "Exclude From Articulation"
+    )
+    bool physics:jointEnabled = 1 (
+        displayName = "Joint Enabled"
+    )
+    point3f physics:localPos0 = (0, 0, 0) (
+        displayName = "Local Position 0"
+    )
+    point3f physics:localPos1 = (0, 0, 0) (
+        displayName = "Local Position 1"
+    )
+    quatf physics:localRot0 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 0"
+    )
+    quatf physics:localRot1 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 1"
+    )
+    float physics:maxDistance = -1 (
+        displayName = "Maximum Distance"
+    )
+    float physics:minDistance = -1 (
+        displayName = "Minimum Distance"
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+}
+
+class PhysicsFixedJoint "PhysicsFixedJoint" (
+    customData = {
+        token baseSchema = "PhysicsJoint"
+    }
+)
+{
+    rel physics:body0 (
+        displayName = "Body 0"
+    )
+    rel physics:body1 (
+        displayName = "Body 1"
+    )
+    float physics:breakForce = inf (
+        displayName = "Break Force"
+    )
+    float physics:breakTorque = inf (
+        displayName = "Break Torque"
+    )
+    bool physics:collisionEnabled = 0 (
+        displayName = "Collision Enabled"
+    )
+    uniform bool physics:excludeFromArticulation = 0 (
+        displayName = "Exclude From Articulation"
+    )
+    bool physics:jointEnabled = 1 (
+        displayName = "Joint Enabled"
+    )
+    point3f physics:localPos0 = (0, 0, 0) (
+        displayName = "Local Position 0"
+    )
+    point3f physics:localPos1 = (0, 0, 0) (
+        displayName = "Local Position 1"
+    )
+    quatf physics:localRot0 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 0"
+    )
+    quatf physics:localRot1 = (1, 0, 0, 0) (
+        displayName = "Local Rotation 1"
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+}
+
+class "PhysicsLimitAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "multipleApply"
+    }
+)
+{
+    float limit:__INSTANCE_NAME__:physics:high = inf (
+        displayName = "High Limit"
+    )
+    float limit:__INSTANCE_NAME__:physics:low = -inf (
+        displayName = "Low Limit"
+    )
+}
+
+class "PhysicsDriveAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "multipleApply"
+    }
+)
+{
+    float drive:__INSTANCE_NAME__:physics:damping = 0
+    float drive:__INSTANCE_NAME__:physics:maxForce = inf (
+        displayName = "Max Force"
+    )
+    float drive:__INSTANCE_NAME__:physics:stiffness = 0
+    float drive:__INSTANCE_NAME__:physics:targetPosition = 0 (
+        displayName = "Target Position"
+    )
+    float drive:__INSTANCE_NAME__:physics:targetVelocity = 0 (
+        displayName = "Target Velocity"
+    )
+    uniform token drive:__INSTANCE_NAME__:physics:type = "force" (
+        allowedTokens = ["force", "acceleration"]
+        displayName = "Type"
+    )
+}
+
+class "PhysicsArticulationRootAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+}

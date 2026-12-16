@@ -1,0 +1,810 @@
+#usda 1.0
+# Schema data for usdGeom reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class "Imageable" (
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+}
+
+class "VisibilityAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform token guideVisibility = "invisible" (
+        allowedTokens = ["inherited", "invisible", "visible"]
+    )
+    uniform token proxyVisibility = "inherited" (
+        allowedTokens = ["inherited", "invisible", "visible"]
+    )
+    uniform token renderVisibility = "inherited" (
+        allowedTokens = ["inherited", "invisible", "visible"]
+    )
+}
+
+class "PrimvarsAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "nonApplied"
+    }
+)
+{
+}
+
+class "Xformable" (
+    customData = {
+        token baseSchema = "Imageable"
+    }
+)
+{
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Scope "Scope" (
+    customData = {
+        token baseSchema = "Imageable"
+    }
+)
+{
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+}
+
+class Xform "Xform" (
+    customData = {
+        token baseSchema = "Xformable"
+    }
+)
+{
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class "Boundable" (
+    customData = {
+        token baseSchema = "Xformable"
+    }
+)
+{
+    float3[] extent
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class "Gprim" (
+    customData = {
+        token baseSchema = "Boundable"
+    }
+)
+{
+    uniform bool doubleSided = 0
+    float3[] extent
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Cube "Cube" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    uniform bool doubleSided = 0
+    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double size = 2
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Sphere "Sphere" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    uniform bool doubleSided = 0
+    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double radius = 1
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Cylinder "Cylinder" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    uniform token axis = "Z" (
+        allowedTokens = ["X", "Y", "Z"]
+    )
+    uniform bool doubleSided = 0
+    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+    double height = 2
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double radius = 1
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Capsule "Capsule" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    uniform token axis = "Z" (
+        allowedTokens = ["X", "Y", "Z"]
+    )
+    uniform bool doubleSided = 0
+    float3[] extent = [(-0.5, -0.5, -1), (0.5, 0.5, 1)]
+    double height = 1
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double radius = 0.5
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Cone "Cone" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    uniform token axis = "Z" (
+        allowedTokens = ["X", "Y", "Z"]
+    )
+    uniform bool doubleSided = 0
+    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+    double height = 2
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double radius = 1
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Cylinder_1 "Cylinder_1" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    uniform token axis = "Z" (
+        allowedTokens = ["X", "Y", "Z"]
+    )
+    uniform bool doubleSided = 0
+    float3[] extent = [(-1, -1, -1), (1, 1, 1)]
+    double height = 2
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double radiusBottom = 1
+    double radiusTop = 1
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Capsule_1 "Capsule_1" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    uniform token axis = "Z" (
+        allowedTokens = ["X", "Y", "Z"]
+    )
+    uniform bool doubleSided = 0
+    float3[] extent = [(-0.5, -0.5, -1), (0.5, 0.5, 1)]
+    double height = 1
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double radiusBottom = 0.5
+    double radiusTop = 0.5
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Plane "Plane" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    uniform token axis = "Z" (
+        allowedTokens = ["X", "Y", "Z"]
+    )
+    uniform bool doubleSided = 1
+    float3[] extent = [(-1, -1, 0), (1, 1, 0)]
+    double length = 2
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    double width = 2
+    uniform token[] xformOpOrder
+}
+
+class "PointBased" (
+    customData = {
+        token baseSchema = "Gprim"
+    }
+)
+{
+    vector3f[] accelerations
+    uniform bool doubleSided = 0
+    float3[] extent
+    normal3f[] normals
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Mesh "Mesh" (
+    customData = {
+        token baseSchema = "PointBased"
+    }
+)
+{
+    vector3f[] accelerations
+    int[] cornerIndices = []
+    float[] cornerSharpnesses = []
+    int[] creaseIndices = []
+    int[] creaseLengths = []
+    float[] creaseSharpnesses = []
+    uniform bool doubleSided = 0
+    float3[] extent
+    token faceVaryingLinearInterpolation = "cornersPlus1" (
+        allowedTokens = ["none", "cornersOnly", "cornersPlus1", "cornersPlus2", "boundaries", "all"]
+    )
+    int[] faceVertexCounts
+    int[] faceVertexIndices
+    int[] holeIndices = []
+    token interpolateBoundary = "edgeAndCorner" (
+        allowedTokens = ["none", "edgeOnly", "edgeAndCorner"]
+    )
+    normal3f[] normals
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    uniform token subdivisionScheme = "catmullClark" (
+        allowedTokens = ["catmullClark", "loop", "bilinear", "none"]
+    )
+    token triangleSubdivisionRule = "catmullClark" (
+        allowedTokens = ["catmullClark", "smooth"]
+    )
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class TetMesh "TetMesh" (
+    customData = {
+        token baseSchema = "PointBased"
+    }
+)
+{
+    vector3f[] accelerations
+    uniform bool doubleSided = 0
+    float3[] extent
+    normal3f[] normals
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    int3[] surfaceFaceVertexIndices
+    int4[] tetVertexIndices
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class GeomSubset "GeomSubset" (
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+    uniform token elementType = "face" (
+        allowedTokens = ["face", "point", "edge", "segment", "tetrahedron"]
+    )
+    uniform token familyName = ""
+    int[] indices = []
+}
+
+class NurbsPatch "NurbsPatch" (
+    customData = {
+        token baseSchema = "PointBased"
+    }
+)
+{
+    vector3f[] accelerations
+    uniform bool doubleSided = 0
+    float3[] extent
+    normal3f[] normals
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    double[] pointWeights
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    int[] trimCurve:counts
+    double[] trimCurve:knots
+    int[] trimCurve:orders
+    double3[] trimCurve:points
+    double2[] trimCurve:ranges
+    int[] trimCurve:vertexCounts
+    uniform token uForm = "open" (
+        allowedTokens = ["open", "closed", "periodic"]
+    )
+    double[] uKnots
+    int uOrder
+    double2 uRange
+    int uVertexCount
+    vector3f[] velocities
+    uniform token vForm = "open" (
+        allowedTokens = ["open", "closed", "periodic"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    double[] vKnots
+    int vOrder
+    double2 vRange
+    int vVertexCount
+    uniform token[] xformOpOrder
+}
+
+class "Curves" (
+    customData = {
+        token baseSchema = "PointBased"
+    }
+)
+{
+    vector3f[] accelerations
+    int[] curveVertexCounts
+    uniform bool doubleSided = 0
+    float3[] extent
+    normal3f[] normals
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    float[] widths
+    uniform token[] xformOpOrder
+}
+
+class BasisCurves "BasisCurves" (
+    customData = {
+        token baseSchema = "Curves"
+    }
+)
+{
+    vector3f[] accelerations
+    uniform token basis = "bezier" (
+        allowedTokens = ["bezier", "bspline", "catmullRom"]
+    )
+    int[] curveVertexCounts
+    uniform bool doubleSided = 0
+    float3[] extent
+    normal3f[] normals
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    uniform token type = "cubic" (
+        allowedTokens = ["linear", "cubic"]
+    )
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    float[] widths
+    uniform token wrap = "nonperiodic" (
+        allowedTokens = ["nonperiodic", "periodic", "pinned"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class NurbsCurves "NurbsCurves" (
+    customData = {
+        token baseSchema = "Curves"
+    }
+)
+{
+    vector3f[] accelerations
+    int[] curveVertexCounts
+    uniform bool doubleSided = 0
+    float3[] extent
+    double[] knots
+    normal3f[] normals
+    int[] order = []
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    double[] pointWeights
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double2[] ranges
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    float[] widths
+    uniform token[] xformOpOrder
+}
+
+class Points "Points" (
+    customData = {
+        token baseSchema = "PointBased"
+    }
+)
+{
+    vector3f[] accelerations
+    uniform bool doubleSided = 0
+    float3[] extent
+    int64[] ids
+    normal3f[] normals
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    float[] widths
+    uniform token[] xformOpOrder
+}
+
+class PointInstancer "PointInstancer" (
+    customData = {
+        token baseSchema = "Boundable"
+    }
+)
+{
+    vector3f[] accelerations
+    vector3f[] angularVelocities
+    float3[] extent
+    int64[] ids
+    int64[] invisibleIds = []
+    quath[] orientations
+    quatf[] orientationsf
+    point3f[] positions
+    int[] protoIndices
+    rel prototypes
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    float3[] scales
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Camera "Camera" (
+    customData = {
+        token baseSchema = "Xformable"
+    }
+)
+{
+    float4[] clippingPlanes = []
+    float2 clippingRange = (1, 1000000)
+    float exposure = 0
+    float exposure:fStop = 1
+    float exposure:iso = 100
+    float exposure:responsivity = 1
+    float exposure:time = 1
+    float focalLength = 50
+    float focusDistance = 0
+    float fStop = 0
+    float horizontalAperture = 20.955
+    float horizontalApertureOffset = 0
+    token projection = "perspective" (
+        allowedTokens = ["perspective", "orthographic"]
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    double shutter:close = 0
+    double shutter:open = 0
+    uniform token stereoRole = "mono" (
+        allowedTokens = ["mono", "left", "right"]
+    )
+    float verticalAperture = 15.2908
+    float verticalApertureOffset = 0
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class "GeomModelAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform bool model:applyDrawMode = 0
+    uniform token model:cardGeometry = "cross" (
+        allowedTokens = ["cross", "box", "fromTexture"]
+    )
+    asset model:cardTextureXNeg
+    asset model:cardTextureXPos
+    asset model:cardTextureYNeg
+    asset model:cardTextureYPos
+    asset model:cardTextureZNeg
+    asset model:cardTextureZPos
+    uniform token model:cardVisibility = "inherited" (
+        allowedTokens = ["full", "simple", "inherited"]
+    )
+    uniform token model:drawMode = "inherited" (
+        allowedTokens = ["origin", "bounds", "cards", "default", "inherited"]
+    )
+    uniform float3 model:drawModeColor = (0.18, 0.18, 0.18)
+}
+
+class "MotionAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    float motion:blurScale = 1
+    int motion:nonlinearSampleCount = 3
+    float motion:velocityScale = 1
+}
+
+class "XformCommonAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "nonApplied"
+    }
+)
+{
+}
+
+class HermiteCurves "HermiteCurves" (
+    customData = {
+        token baseSchema = "Curves"
+    }
+)
+{
+    vector3f[] accelerations
+    int[] curveVertexCounts
+    uniform bool doubleSided = 0
+    float3[] extent
+    normal3f[] normals
+    uniform token orientation = "rightHanded" (
+        allowedTokens = ["rightHanded", "leftHanded"]
+    )
+    point3f[] points
+    color3f[] primvars:displayColor
+    float[] primvars:displayOpacity
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    vector3f[] tangents = []
+    vector3f[] velocities
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    float[] widths
+    uniform token[] xformOpOrder
+}
+
+class "BackPlateAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "multipleApply"
+    }
+)
+{
+    asset backPlate:__INSTANCE_NAME__:alpha:image = @@
+    float backPlate:__INSTANCE_NAME__:depth:cameraSpaceOffset = 0
+    asset backPlate:__INSTANCE_NAME__:depth:image = @@
+    float backPlate:__INSTANCE_NAME__:depth:minOffset = 0
+    float backPlate:__INSTANCE_NAME__:depth:normalizingFactor = 1
+    asset backPlate:__INSTANCE_NAME__:image = @@
+    float3 backPlate:__INSTANCE_NAME__:luma:offset = (0, 0, 0)
+    float3 backPlate:__INSTANCE_NAME__:luma:power = (1, 1, 1)
+    float3 backPlate:__INSTANCE_NAME__:luma:slope = (1, 1, 1)
+    token backPlate:__INSTANCE_NAME__:plateVisibility = "solo" (
+        allowedTokens = ["all", "solo", "mute"]
+    )
+    float3 backPlate:__INSTANCE_NAME__:rotateXYZ:tweak = (0, 0, 0)
+    float2 backPlate:__INSTANCE_NAME__:scale:tweak = (1, 1)
+    float3 backPlate:__INSTANCE_NAME__:translate:tweak = (0, 0, 0)
+}

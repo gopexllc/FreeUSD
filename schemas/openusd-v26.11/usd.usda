@@ -1,0 +1,81 @@
+#usda 1.0
+# Schema data for usd reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class "Typed" (
+    customData = {
+    }
+)
+{
+}
+
+class "APISchemaBase" (
+    customData = {
+    }
+)
+{
+}
+
+class "ModelAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "nonApplied"
+    }
+)
+{
+}
+
+class "ColorSpaceAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform token colorSpace:name
+}
+
+class "ColorSpaceDefinitionAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "multipleApply"
+    }
+)
+{
+    float2 colorSpaceDefinition:__INSTANCE_NAME__:blueChroma = (0, 0)
+    float colorSpaceDefinition:__INSTANCE_NAME__:gamma = 1
+    float2 colorSpaceDefinition:__INSTANCE_NAME__:greenChroma = (0, 1)
+    float colorSpaceDefinition:__INSTANCE_NAME__:linearBias = 0
+    uniform token colorSpaceDefinition:__INSTANCE_NAME__:name = "custom"
+    float2 colorSpaceDefinition:__INSTANCE_NAME__:redChroma = (1, 0)
+    float2 colorSpaceDefinition:__INSTANCE_NAME__:whitePoint = (0.33333334, 0.33333334)
+}
+
+class "CollectionAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "multipleApply"
+    }
+)
+{
+    uniform opaque collection:__INSTANCE_NAME__
+    rel collection:__INSTANCE_NAME__:excludes
+    uniform token collection:__INSTANCE_NAME__:expansionRule = "expandPrims" (
+        allowedTokens = ["explicitOnly", "expandPrims", "expandPrimsAndProperties"]
+    )
+    uniform bool collection:__INSTANCE_NAME__:includeRoot
+    rel collection:__INSTANCE_NAME__:includes
+    uniform pathExpression collection:__INSTANCE_NAME__:membershipExpression
+    uniform token collection:__INSTANCE_NAME__:mode = "automatic" (
+        allowedTokens = ["automatic", "relationship", "expression"]
+    )
+}
+
+class "ClipsAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "nonApplied"
+    }
+)
+{
+}

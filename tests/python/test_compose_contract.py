@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from freeusd.compose import ComposedStage, convert_layer_file
+from freeusd.compose import SCHEMA_REGISTRY_VERSION, ComposedStage, convert_layer_file, schema_registry
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "compose"
 
@@ -34,3 +34,27 @@ def test_queries_and_conversion(tmp_path: Path) -> None:
     assert back.read_text(encoding="utf-8").startswith("#usda 1.0")
     with pytest.raises(ValueError):
         convert_layer_file(str(root), str(tmp_path / "x.txt"))
+
+
+def test_schema_snapshot_and_queries() -> None:
+    stage = ComposedStage.open(str(FIXTURES / "schema_root.usda"))
+    expected = (FIXTURES / "schema_root.expected.json").read_text(encoding="utf-8")
+    assert stage.to_json(schema=True) == expected
+    assert stage.is_a("/World/Ground", "Gprim") is True
+    assert stage.is_a("/World/Group", "Xformable") is False
+    assert stage.is_a("/Nope", "Typed") is None
+    assert stage.has_api("/World/Ground", "CollectionAPI:lights") is True
+    assert stage.applied_api_schemas("/World/Ground") == ["CollectionAPI:lights", "MaterialBindingAPI"]
+    assert "collection:lights:includes" in stage.property_names("/World/Ground")
+    assert stage.value_or_fallback_json("/World/Ground.orientation", 0.0) == '"rightHanded"'
+    assert stage.value_or_fallback_json("/World/Untyped.radius", 0.0) is None
+
+
+def test_schema_registry() -> None:
+    assert SCHEMA_REGISTRY_VERSION == "26.11"
+    reg = schema_registry()
+    by_name = {s["name"]: s for s in reg["schemas"]}
+    mesh = by_name["Mesh"]
+    assert mesh["base"] == "PointBased" and mesh["kind"] == "concreteTyped"
+    scheme = next(p for p in mesh["properties"] if p["name"] == "subdivisionScheme")
+    assert scheme["fallback"] == "catmullClark" and scheme["uniform"] is True

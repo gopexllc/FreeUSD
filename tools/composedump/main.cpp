@@ -22,10 +22,12 @@ int main(int argc, char** argv) {
   StageOptions opt;
   std::vector<double> times = {-5, 0, 0.5, 1, 2.5, 7, 10, 13, 24, 100};
   const char* root = nullptr;
+  bool with_schema = false;
   std::string show;  // --opinions <path>: print the prim index and opinions instead
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--no-payloads") opt.load_payloads = false;
+    else if (a == "--schema") with_schema = true;
     else if (a == "--opinions" && i + 1 < argc) show = argv[++i];
     else if (a == "--times" && i + 1 < argc) {
       times.clear();
@@ -61,6 +63,6 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
-  std::fputs(ToJson(*stage, JsonOptions{times}).c_str(), stdout);
+  std::fputs(ToJson(*stage, JsonOptions{times, with_schema}).c_str(), stdout);
   return 0;
 }

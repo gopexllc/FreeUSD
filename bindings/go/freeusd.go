@@ -2457,6 +2457,55 @@ func (s *ComposedStage) ValueAtTimeJSON(attrPath string, time float64) (string, 
 	return takeCString(C.freeusd_composed_stage_value_at_time_json_utf8(s.p, cs, C.double(time)))
 }
 
+// SchemaJSON is JSON with the schema fields added per prim ("isA", "propertyNames",
+// "schemaValues"); same text as the C, Python, Rust and D bindings.
+func (s *ComposedStage) SchemaJSON() (string, error) {
+	j, ok := takeCString(C.freeusd_composed_stage_to_json_ex_utf8(s.p, C.FREEUSD_COMPOSE_JSON_SCHEMA))
+	if !ok {
+		return "", lastError()
+	}
+	return j, nil
+}
+
+func (s *ComposedStage) triState(r C.int) (bool, bool) { return r == 1, r >= 0 }
+
+// IsA reports whether the prim's type is schema or derives from it; ok is false when the
+// prim is not on the stage.
+func (s *ComposedStage) IsA(primPath, schema string) (isA bool, ok bool) {
+	cp, cs := C.CString(primPath), C.CString(schema)
+	defer C.free(unsafe.Pointer(cp))
+	defer C.free(unsafe.Pointer(cs))
+	return s.triState(C.freeusd_composed_stage_is_a(s.p, cp, cs))
+}
+
+// HasAPI reports whether an API schema ("CollectionAPI" or "CollectionAPI:name") is applied;
+// ok is false when the prim is not on the stage.
+func (s *ComposedStage) HasAPI(primPath, api string) (has bool, ok bool) {
+	cp, ca := C.CString(primPath), C.CString(api)
+	defer C.free(unsafe.Pointer(cp))
+	defer C.free(unsafe.Pointer(ca))
+	return s.triState(C.freeusd_composed_stage_has_api(s.p, cp, ca))
+}
+
+// ValueOrFallbackJSON is ValueAtTimeJSON falling back to the schema's fallback value.
+func (s *ComposedStage) ValueOrFallbackJSON(attrPath string, time float64) (string, bool) {
+	cs := C.CString(attrPath)
+	defer C.free(unsafe.Pointer(cs))
+	return takeCString(C.freeusd_composed_stage_value_or_fallback_json_utf8(s.p, cs, C.double(time)))
+}
+
+// SchemaRegistryVersion is the OpenUSD version the embedded schema data comes from.
+func SchemaRegistryVersion() string { return C.GoString(C.freeusd_schema_registry_version()) }
+
+// SchemaRegistryJSON returns the whole schema registry as JSON.
+func SchemaRegistryJSON() (string, error) {
+	j, ok := takeCString(C.freeusd_schema_registry_json_utf8())
+	if !ok {
+		return "", lastError()
+	}
+	return j, nil
+}
+
 // ConvertLayerFile converts .usda/.usdc/.usdz input to .usda or .usdc output (by extension).
 func ConvertLayerFile(inPath, outPath string) error {
 	ci := C.CString(inPath)

@@ -734,6 +734,38 @@ final class ComposedStage {
         auto p = freeusd_composed_stage_value_at_time_json_utf8(handle, attrPath.toStringz, time);
         return p is null ? null : takeOwnedCString(p);
     }
+
+    /// Snapshot with the schema fields per prim (same text as every other binding).
+    string toSchemaJson() {
+        return takeOwnedCString(freeusd_composed_stage_to_json_ex_utf8(handle, FREEUSD_COMPOSE_JSON_SCHEMA));
+    }
+
+    /// 1 when the prim's type is schemaName or derives from it, 0 when not, -1 when missing.
+    int isA(string primPath, string schemaName) {
+        return freeusd_composed_stage_is_a(handle, primPath.toStringz, schemaName.toStringz);
+    }
+
+    /// 1 when the API schema ("CollectionAPI" or "CollectionAPI:name") is applied, 0 when
+    /// not, -1 when the prim is missing.
+    int hasApi(string primPath, string apiName) {
+        return freeusd_composed_stage_has_api(handle, primPath.toStringz, apiName.toStringz);
+    }
+
+    /// Like valueAtTimeJson, falling back to the schema's fallback value.
+    string valueOrFallbackJson(string attrPath, double time) {
+        auto p = freeusd_composed_stage_value_or_fallback_json_utf8(handle, attrPath.toStringz, time);
+        return p is null ? null : takeOwnedCString(p);
+    }
+}
+
+/// OpenUSD version the embedded schema data comes from (e.g. "26.11").
+string schemaRegistryVersion() {
+    return fromStringz(freeusd_schema_registry_version()).idup;
+}
+
+/// The whole schema registry as JSON.
+string schemaRegistryJson() {
+    return takeOwnedCString(freeusd_schema_registry_json_utf8());
 }
 
 /// Convert .usda/.usdc/.usdz input to .usda or .usdc output (chosen by extension).
@@ -750,4 +782,20 @@ unittest {
         assert(stage.errors().length == 0);
         stage.close();
     }
+}
+
+unittest {
+    import std.algorithm.searching : canFind;
+    import std.file : readText;
+
+    auto stage = ComposedStage.open("../../tests/fixtures/compose/schema_root.usda");
+    assert(stage.toSchemaJson() == readText("../../tests/fixtures/compose/schema_root.expected.json"));
+    assert(stage.isA("/World/Ground", "Gprim") == 1);
+    assert(stage.isA("/World/Group", "Xformable") == 0);
+    assert(stage.isA("/Nope", "Typed") == -1);
+    assert(stage.hasApi("/World/Ground", "CollectionAPI:lights") == 1);
+    assert(stage.valueOrFallbackJson("/World/Ground.orientation", 0.0) == `"rightHanded"`);
+    assert(schemaRegistryVersion() == "26.11");
+    assert(schemaRegistryJson().canFind(`"name":"Mesh"`));
+    stage.close();
 }

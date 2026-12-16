@@ -68,6 +68,8 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 
 ### Track 3: Schemas
 
+All 15 libraries now have a complete data registry (every typed and API schema with inheritance, kinds, built-in API schemas and property fallbacks), matching OpenUSD v26.11 on 109 of 109 checked prims; see [schema-registry.md](schema-registry.md). The table below tracks schema-specific behavior on top of that data.
+
 | Package | Status today | Target |
 | --- | --- | --- |
 | `usdGeom` | partial (Xformable, Imageable, Boundable, Mesh) | Every concrete and API schema: Points, BasisCurves, NurbsCurves, NurbsPatch, primitives, PointInstancer, Camera, Subset, PrimvarsAPI, ModelAPI, MotionAPI, VisibilityAPI |

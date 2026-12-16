@@ -3,6 +3,7 @@
 // chapters 10 to 12 and observed behavior, never from another implementation's source).
 
 #include "freeusd/compose/stage.hpp"
+#include "freeusd/compose/schemaRegistry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -995,6 +996,9 @@ void Unique(std::vector<std::string>* v) {
   *v = std::move(out);
 }
 
+
+}  // namespace
+
 // Dictionary order: case-insensitive, digit runs compared by value, then case.
 bool DictionaryLess(const std::string& a, const std::string& b) {
   std::size_t i = 0, j = 0;
@@ -1022,8 +1026,6 @@ bool DictionaryLess(const std::string& a, const std::string& b) {
   if (a.size() - i != b.size() - j) return a.size() - i < b.size() - j;
   return a < b;
 }
-
-}  // namespace
 
 std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path, const StageOptions& options,
                                                    std::string* err, std::shared_ptr<LayerCache> cache) {
@@ -1512,6 +1514,76 @@ std::string ComposedStage::PropertyKind(const std::string& prop_path) const {
     if (s->form == SpecForm::Relationship) return "relationship";
   }
   return std::string();
+}
+
+std::vector<std::string> ComposedStage::AppliedApiSchemas(const std::string& prim_path) const {
+  Value v;
+  if (!ResolveField(prim_path, "apiSchemas", &v)) return {};
+  if (v.list_op) return v.list_op->explicit_items.strings;
+  return v.strings;
+}
+
+namespace {
+
+std::string PrimTypeName(const ComposedStage& s, const std::string& prim_path) {
+  Value v;
+  return s.ResolveField(prim_path, "typeName", &v) && !v.strings.empty() ? v.strings[0] : std::string();
+}
+
+}  // namespace
+
+bool ComposedStage::IsA(const std::string& prim_path, const std::string& schema) const {
+  const std::string t = PrimTypeName(*this, prim_path);
+  return !t.empty() && SchemaRegistry::Get().IsA(t, schema);
+}
+
+bool ComposedStage::HasAPI(const std::string& prim_path, const std::string& api) const {
+  const auto& reg = SchemaRegistry::Get();
+  std::vector<std::string> todo = AppliedApiSchemas(prim_path);
+  if (const SchemaInfo* t = reg.Find(PrimTypeName(*this, prim_path))) {
+    todo.insert(todo.end(), t->builtin_api_schemas.begin(), t->builtin_api_schemas.end());
+  }
+  std::set<std::string> seen;
+  while (!todo.empty()) {
+    const std::string e = todo.back();
+    todo.pop_back();
+    if (!seen.insert(e).second) continue;
+    const std::string name = e.substr(0, e.find(':'));
+    if (e == api || (api.find(':') == std::string::npos && name == api)) return true;
+    if (const SchemaInfo* s = reg.Find(name)) todo.insert(todo.end(), s->builtin_api_schemas.begin(), s->builtin_api_schemas.end());
+  }
+  return false;
+}
+
+std::vector<std::string> ComposedStage::PropertyNames(const std::string& prim_path) const {
+  std::vector<std::string> out;
+  if (const ComposedPrim* p = GetPrim(prim_path)) out = p->properties;
+  for (const auto& d : SchemaRegistry::Get().PrimDefinition(PrimTypeName(*this, prim_path), AppliedApiSchemas(prim_path))) {
+    out.push_back(d.name);
+  }
+  std::sort(out.begin(), out.end(), DictionaryLess);
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
+bool ComposedStage::ResolveAtTimeOrFallback(const std::string& attr_path, double time, Value* out) const {
+  // An authored value or block decides; only when no opinion has a value does the fallback apply.
+  for (const auto& op : OpinionsFor(attr_path)) {
+    if (op.layer->FindField(op.path, "timeSamples") || op.layer->FindField(op.path, "default")) {
+      return ResolveAtTime(attr_path, time, out);
+    }
+  }
+  const std::size_t dot = attr_path.find('.', attr_path.rfind('/'));
+  if (dot == std::string::npos) return false;
+  const std::string prim = attr_path.substr(0, dot);
+  const std::string name = attr_path.substr(dot + 1);
+  for (const auto& d : SchemaRegistry::Get().PrimDefinition(PrimTypeName(*this, prim), AppliedApiSchemas(prim))) {
+    if (d.name == name && d.fallback) {
+      *out = *d.fallback;
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace freeusd::compose

@@ -143,6 +143,8 @@ Status vocabulary:
 
 ### Schema And Runtime Helpers
 
+- `implemented`: schema registry for all 15 OpenUSD v26.11 schema libraries (typed and API schemas, inheritance, kinds, built-in API schemas, property types, variability, fallbacks, allowed tokens) with `IsA`, `HasAPI`, property names and fallback resolution on the composition engine, exposed in C, Python, Go, Rust and D; matches OpenUSD on 109 of 109 checked prims (see `docs/schema-registry.md`).
+
 - `implemented`: `usdGeom::Xformable`, `usdGeom::Imageable`, `usdGeom::Boundable`, `usdUtils::FlattenStageAtTime`, and `usdUtils` engine-scene helpers for importer/editor/runtime subset inspection, including `BuildEngineSpatialGroundingContext` for clean-room extraction of scene text-grounding cues.
 - `partial`: `usdGeom::Mesh` reads composed `points`, `extent`, `subdivisionScheme`, `faceVertexCounts`, `faceVertexIndices`, `normals`, `primvars:st`, `primvars:displayOpacity`, and `primvars:displayColor` (`parity_geom_mesh.usda`); USDA load/save accepts `texCoord2f` / `float2` and `vector3f` tuple literals.
 - `partial`: flattening now preserves evaluated defaults plus composed sample times, but it does not yet reconstruct full authored layer provenance for every arc source.

@@ -1,0 +1,80 @@
+#usda 1.0
+# Schema data for usdShade reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class NodeGraph "NodeGraph" (
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+}
+
+class Material "Material" (
+    customData = {
+        token baseSchema = "NodeGraph"
+    }
+)
+{
+    token outputs:displacement (
+        displayGroup = "Outputs"
+    )
+    token outputs:surface (
+        displayGroup = "Outputs"
+    )
+    token outputs:volume (
+        displayGroup = "Outputs"
+    )
+}
+
+class Shader "Shader" (
+    apiSchemas = ["NodeDefAPI"]
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+}
+
+class "NodeDefAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    uniform token info:id
+    uniform token info:implementationSource = "id" (
+        allowedTokens = ["id", "sourceAsset", "sourceCode"]
+    )
+}
+
+class "ConnectableAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "nonApplied"
+    }
+)
+{
+}
+
+class "MaterialBindingAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+}
+
+class "CoordSysAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "multipleApply"
+    }
+)
+{
+    rel coordSys:__INSTANCE_NAME__:binding (
+        displayName = "Bound Coordinate System"
+    )
+}

@@ -31,7 +31,7 @@ static char* read_file(const char* path) {
   return s;
 }
 
-static void check_json(const char* name) {
+static void check_json(const char* name, unsigned flags) {
   char root[1024], expected_path[1024];
   snprintf(root, sizeof root, "%s/compose/%s_root.usda", FREEUSD_TEST_FIXTURES_DIR, name);
   snprintf(expected_path, sizeof expected_path, "%s/compose/%s_root.expected.json", FREEUSD_TEST_FIXTURES_DIR, name);
@@ -41,7 +41,7 @@ static void check_json(const char* name) {
     fprintf(stderr, "FAIL %s: open (%s)\n", name, freeusd_last_error_message());
     g_fail = 1;
   } else {
-    char* json = freeusd_composed_stage_to_json_utf8(stage);
+    char* json = flags ? freeusd_composed_stage_to_json_ex_utf8(stage, flags) : freeusd_composed_stage_to_json_utf8(stage);
     if (!json || strcmp(json, expected) != 0) {
       fprintf(stderr, "FAIL %s: snapshot differs from expected\n", name);
       g_fail = 1;
@@ -57,10 +57,11 @@ static void check_json(const char* name) {
 }
 
 int main(void) {
-  check_json("arcs");
-  check_json("relocate");
-  check_json("specifier");
-  check_json("order");
+  check_json("arcs", 0);
+  check_json("relocate", 0);
+  check_json("specifier", 0);
+  check_json("order", 0);
+  check_json("schema", FREEUSD_COMPOSE_JSON_SCHEMA);
 
   char root[1024];
   snprintf(root, sizeof root, "%s/compose/arcs_root.usda", FREEUSD_TEST_FIXTURES_DIR);
@@ -98,6 +99,32 @@ int main(void) {
   }
   remove("c_compose_contract_tmp.usdc");
   remove("c_compose_contract_tmp.usda");
+  /* Schema registry and schema-aware queries. */
+  snprintf(root, sizeof root, "%s/compose/schema_root.usda", FREEUSD_TEST_FIXTURES_DIR);
+  stage = freeusd_composed_stage_open_utf8(root, 1);
+  if (!stage) return 1;
+  if (freeusd_composed_stage_is_a(stage, "/World/Ground", "Gprim") != 1 ||
+      freeusd_composed_stage_is_a(stage, "/World/Group", "Xformable") != 0 ||
+      freeusd_composed_stage_is_a(stage, "/Nope", "Typed") != -1 ||
+      freeusd_composed_stage_has_api(stage, "/World/Ground", "CollectionAPI:lights") != 1 ||
+      freeusd_composed_stage_has_api(stage, "/World/Ball", "MaterialBindingAPI") != 0) {
+    fprintf(stderr, "FAIL is_a / has_api\n");
+    g_fail = 1;
+  }
+  v = freeusd_composed_stage_value_or_fallback_json_utf8(stage, "/World/Ground.orientation", 0.0);
+  if (!v || strcmp(v, "\"rightHanded\"") != 0) {
+    fprintf(stderr, "FAIL fallback: %s\n", v ? v : "(null)");
+    g_fail = 1;
+  }
+  freeusd_string_free(v);
+  freeusd_composed_stage_free(stage);
+  char* reg = freeusd_schema_registry_json_utf8();
+  if (!reg || strcmp(freeusd_schema_registry_version(), "26.11") != 0 || !strstr(reg, "\"name\":\"Mesh\"")) {
+    fprintf(stderr, "FAIL registry json\n");
+    g_fail = 1;
+  }
+  freeusd_string_free(reg);
+
   if (!g_fail) printf("c compose contract ok\n");
   return g_fail;
 }

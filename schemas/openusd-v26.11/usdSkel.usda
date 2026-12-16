@@ -1,0 +1,86 @@
+#usda 1.0
+# Schema data for usdSkel reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class SkelRoot "SkelRoot" (
+    customData = {
+        token baseSchema = "Boundable"
+    }
+)
+{
+    float3[] extent
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class Skeleton "Skeleton" (
+    customData = {
+        token baseSchema = "Boundable"
+    }
+)
+{
+    uniform matrix4d[] bindTransforms
+    float3[] extent
+    uniform token[] jointNames
+    uniform token[] joints
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    uniform matrix4d[] restTransforms
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class SkelAnimation "SkelAnimation" (
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+    uniform token[] blendShapes
+    float[] blendShapeWeights
+    uniform token[] joints
+    quatf[] rotations
+    half3[] scales
+    float3[] translations
+}
+
+class "SkelBindingAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    matrix4d primvars:skel:geomBindTransform
+    int[] primvars:skel:jointIndices
+    float[] primvars:skel:jointWeights
+    uniform token primvars:skel:skinningMethod = "classicLinear" (
+        allowedTokens = ["classicLinear", "dualQuaternion"]
+    )
+    rel skel:animationSource
+    uniform token[] skel:blendShapes
+    rel skel:blendShapeTargets
+    uniform token[] skel:joints
+    rel skel:skeleton
+}
+
+class BlendShape "BlendShape" (
+    customData = {
+        token baseSchema = "Typed"
+    }
+)
+{
+    uniform vector3f[] normalOffsets
+    uniform vector3f[] offsets
+    uniform int[] pointIndices
+}
