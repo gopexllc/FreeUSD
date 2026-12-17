@@ -225,3 +225,28 @@ func TestLoadRules(t *testing.T) {
 		t.Fatal("bad rule accepted")
 	}
 }
+
+func TestGeom(t *testing.T) {
+	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "geom.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	min, max, ok, err := s.WorldBound("/W/C", 0, "")
+	if err != nil || !ok || min != [3]float64{-1, 0, 1} || max != [3]float64{3, 4, 5} {
+		t.Fatalf("bound: %v %v %v %v", min, max, ok, err)
+	}
+	if _, _, ok, _ := s.WorldBound("/W/G", 0, "default"); ok {
+		t.Fatal("guide counted")
+	}
+	m, resets, ok := s.LocalTransform("/W/R", 0)
+	if !ok || !resets || m[14] != -10 {
+		t.Fatalf("local: %v %v %v", m, resets, ok)
+	}
+	if w, ok := s.LocalToWorld("/W/C", 0); !ok || w[12] != 1 || w[13] != 2 || w[14] != 3 {
+		t.Fatalf("world: %v", w)
+	}
+	if js, err := s.GeomJSON(0, ""); err != nil || len(js) == 0 {
+		t.Fatal(err)
+	}
+}

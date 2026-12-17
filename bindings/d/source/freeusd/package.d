@@ -711,6 +711,29 @@ final class ComposedStage {
         return new ComposedStage(h);
     }
 
+    /// Local transform at a time (16 numbers, row major); false when the prim is not on the stage.
+    bool localTransform(string primPath, double time, ref double[16] m, out bool resets) {
+        int r;
+        const rc = freeusd_composed_stage_local_transform(handle, primPath.toStringz, time, m.ptr, &r);
+        resets = r != 0;
+        return rc == 0;
+    }
+
+    /// Local-to-world transform at a time; false when the prim is not on the stage.
+    bool localToWorld(string primPath, double time, ref double[16] m) {
+        return freeusd_composed_stage_local_to_world(handle, primPath.toStringz, time, m.ptr) == 0;
+    }
+
+    /// World-aligned bound: 1 with min/max set, 0 when empty, -1 if the prim is not on the stage.
+    int worldBound(string primPath, double time, string purposes, ref double[3] min, ref double[3] max) {
+        return freeusd_composed_stage_world_bound(handle, primPath.toStringz, time, purposes.toStringz, min.ptr, max.ptr);
+    }
+
+    /// Transforms, bounds, purpose and visibility of every prim as JSON.
+    string geomJson(double time, string purposes = "") {
+        return takeOwnedCString(freeusd_composed_stage_geom_json_utf8(handle, time, purposes.toStringz));
+    }
+
     /// Load state of a prim: bit 1 loaded, bit 2 has a payload; -1 if not on the stage.
     int loadState(string primPath) {
         return freeusd_composed_stage_prim_load_state(handle, primPath.toStringz);
@@ -916,4 +939,18 @@ unittest {
     assert(stage.loadState("/C/D") == 3);
     assert(stage.loadState("/C/D/Kid") == 1);
     assert(stage.loadState("/B") == -1);
+}
+
+unittest {
+    auto stage = ComposedStage.open("../../tests/fixtures/compose/geom.usda");
+    double[3] lo, hi;
+    assert(stage.worldBound("/W/C", 0, "", lo, hi) == 1);
+    assert(lo == [-1.0, 0.0, 1.0] && hi == [3.0, 4.0, 5.0]);
+    assert(stage.worldBound("/W/G", 0, "default", lo, hi) == 0);
+    assert(stage.worldBound("/Nope", 0, "", lo, hi) == -1);
+    double[16] m;
+    bool resets;
+    assert(stage.localTransform("/W/R", 0, m, resets) && resets && m[14] == -10);
+    assert(stage.localToWorld("/W/C", 0, m) && m[12] == 1);
+    assert(stage.geomJson(0).length > 0);
 }

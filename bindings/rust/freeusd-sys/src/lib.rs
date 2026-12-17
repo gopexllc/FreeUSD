@@ -3904,6 +3904,32 @@ extern "C" {
         population_mask_utf8: *const c_char,
     ) -> *mut FreeusdComposedStage;
     fn freeusd_composed_stage_prim_load_state(stage: *const FreeusdComposedStage, prim_path_utf8: *const c_char) -> c_int;
+    fn freeusd_composed_stage_local_transform(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        time: f64,
+        out_matrix: *mut f64,
+        out_resets: *mut c_int,
+    ) -> c_int;
+    fn freeusd_composed_stage_local_to_world(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        time: f64,
+        out_matrix: *mut f64,
+    ) -> c_int;
+    fn freeusd_composed_stage_world_bound(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        time: f64,
+        purposes_utf8: *const c_char,
+        out_min: *mut f64,
+        out_max: *mut f64,
+    ) -> c_int;
+    fn freeusd_composed_stage_geom_json_utf8(
+        stage: *const FreeusdComposedStage,
+        time: f64,
+        purposes_utf8: *const c_char,
+    ) -> *mut c_char;
     fn freeusd_composed_stage_free(stage: *mut FreeusdComposedStage);
     fn freeusd_composed_stage_to_json_utf8(stage: *const FreeusdComposedStage) -> *mut c_char;
     fn freeusd_composed_stage_error_count(stage: *const FreeusdComposedStage) -> usize;
@@ -4080,6 +4106,48 @@ impl ComposedStage {
             return None;
         }
         Some((r & 1 != 0, r & 2 != 0))
+    }
+
+    /// Local transform at `time` (16 numbers, row major) and whether the prim resets the
+    /// transform stack; None when the prim is not on the stage.
+    pub fn local_transform(&self, prim_path: &str, time: f64) -> Option<([f64; 16], bool)> {
+        let c = CString::new(prim_path).ok()?;
+        let mut m = [0.0f64; 16];
+        let mut r: c_int = 0;
+        let rc = unsafe { freeusd_composed_stage_local_transform(self.ptr, c.as_ptr(), time, m.as_mut_ptr(), &mut r) };
+        if rc != 0 {
+            return None;
+        }
+        Some((m, r != 0))
+    }
+
+    /// Local-to-world transform at `time`; None when the prim is not on the stage.
+    pub fn local_to_world(&self, prim_path: &str, time: f64) -> Option<[f64; 16]> {
+        let c = CString::new(prim_path).ok()?;
+        let mut m = [0.0f64; 16];
+        if unsafe { freeusd_composed_stage_local_to_world(self.ptr, c.as_ptr(), time, m.as_mut_ptr()) } != 0 {
+            return None;
+        }
+        Some(m)
+    }
+
+    /// World-aligned bound for `purposes` ("default,render"; empty means "default"):
+    /// Ok(None) when empty, Err when the prim is not on the stage.
+    pub fn world_bound(&self, prim_path: &str, time: f64, purposes: &str) -> Result<Option<([f64; 3], [f64; 3])>, String> {
+        let c = CString::new(prim_path).map_err(|e| e.to_string())?;
+        let p = CString::new(purposes).map_err(|e| e.to_string())?;
+        let (mut lo, mut hi) = ([0.0f64; 3], [0.0f64; 3]);
+        match unsafe { freeusd_composed_stage_world_bound(self.ptr, c.as_ptr(), time, p.as_ptr(), lo.as_mut_ptr(), hi.as_mut_ptr()) } {
+            1 => Ok(Some((lo, hi))),
+            0 => Ok(None),
+            _ => Err(format!("prim {prim_path} is not on the stage")),
+        }
+    }
+
+    /// Transforms, bounds, purpose and visibility of every prim as JSON.
+    pub fn geom_json(&self, time: f64, purposes: &str) -> Option<String> {
+        let p = CString::new(purposes).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_geom_json_utf8(self.ptr, time, p.as_ptr()) })
     }
 
     /// Stage snapshot as JSON: the cross-language contract text.
@@ -4346,6 +4414,19 @@ mod tests {
             Some("\"chair_high.usdc\"")
         );
         assert_eq!(stage.value_at_time_json("/P.c", 0.0).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn geom() {
+        let root = fixture_path("compose/geom.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert_eq!(stage.world_bound("/W/C", 0.0, "").unwrap(), Some(([-1.0, 0.0, 1.0], [3.0, 4.0, 5.0])));
+        assert_eq!(stage.world_bound("/W/G", 0.0, "default").unwrap(), None);
+        assert!(stage.world_bound("/Nope", 0.0, "").is_err());
+        let (m, resets) = stage.local_transform("/W/R", 0.0).unwrap();
+        assert!(resets && m[14] == -10.0);
+        assert_eq!(&stage.local_to_world("/W/C", 0.0).unwrap()[12..15], &[1.0, 2.0, 3.0]);
+        assert!(stage.geom_json(0.0, "").unwrap().contains("\"/W/C\""));
     }
 
     #[test]

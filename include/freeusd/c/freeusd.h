@@ -1267,6 +1267,32 @@ FREEUSD_C_API int freeusd_composed_stage_prim_load_state(const FreeusdComposedSt
 
 FREEUSD_C_API void freeusd_composed_stage_free(FreeusdComposedStage* stage);
 
+/*
+ * UsdGeom transforms and bounds (see docs/geom-bounds.md). Matrices are 16 doubles, row major,
+ * for row vectors (a point p maps to p * M). @p purposes_utf8 lists purposes counted by bounds as
+ * "default,render" (NULL or empty means "default").
+ */
+
+/** Local transform at @p time; @p out_resets (may be NULL) is set to 1 when the prim resets the
+ * transform stack. Returns 0, or -1 if the prim is not on the stage. */
+FREEUSD_C_API int freeusd_composed_stage_local_transform(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                                         double time, double out_matrix[16], int* out_resets);
+
+/** Local-to-world transform at @p time. Returns 0, or -1 if the prim is not on the stage. */
+FREEUSD_C_API int freeusd_composed_stage_local_to_world(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                                        double time, double out_matrix[16]);
+
+/** World bound of a prim and its descendants, aligned to the world axes. Returns 1 with
+ * @p out_min / @p out_max set, 0 when the bound is empty, -1 if the prim is not on the stage. */
+FREEUSD_C_API int freeusd_composed_stage_world_bound(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                                     double time, const char* purposes_utf8, double out_min[3],
+                                                     double out_max[3]);
+
+/** Transforms, bounds, purpose and visibility of every prim as JSON (see
+ * include/freeusd/compose/geom.hpp). Free with @ref freeusd_string_free. */
+FREEUSD_C_API char* freeusd_composed_stage_geom_json_utf8(const FreeusdComposedStage* stage, double time,
+                                                          const char* purposes_utf8);
+
 /**
  * JSON snapshot of the composed stage (see include/freeusd/compose/json.hpp). Every binding
  * returns this text unchanged, which makes it the cross-language contract. Free with

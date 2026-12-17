@@ -2501,6 +2501,51 @@ func (s *ComposedStage) LoadState(primPath string) (loaded, hasPayload, ok bool)
 	return r&1 != 0, r&2 != 0, true
 }
 
+// LocalTransform returns a prim's local transform at time (16 numbers, row major) and whether it
+// resets the transform stack; ok is false when the prim is not on the stage.
+func (s *ComposedStage) LocalTransform(primPath string, time float64) (m [16]float64, resets bool, ok bool) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	var r C.int
+	if C.freeusd_composed_stage_local_transform(s.p, cp, C.double(time), (*C.double)(unsafe.Pointer(&m[0])), &r) != 0 {
+		return m, false, false
+	}
+	return m, r != 0, true
+}
+
+// LocalToWorld returns a prim's local-to-world transform at time.
+func (s *ComposedStage) LocalToWorld(primPath string, time float64) (m [16]float64, ok bool) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	ok = C.freeusd_composed_stage_local_to_world(s.p, cp, C.double(time), (*C.double)(unsafe.Pointer(&m[0]))) == 0
+	return m, ok
+}
+
+// WorldBound returns the world-aligned bound of a prim and its descendants for purposes
+// ("default,render"; empty means "default"). nonEmpty is false for an empty bound.
+func (s *ComposedStage) WorldBound(primPath string, time float64, purposes string) (min, max [3]float64, nonEmpty bool, err error) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	cu := C.CString(purposes)
+	defer C.free(unsafe.Pointer(cu))
+	r := C.freeusd_composed_stage_world_bound(s.p, cp, C.double(time), cu, (*C.double)(unsafe.Pointer(&min[0])), (*C.double)(unsafe.Pointer(&max[0])))
+	if r < 0 {
+		return min, max, false, errors.New("prim " + primPath + " is not on the stage")
+	}
+	return min, max, r == 1, nil
+}
+
+// GeomJSON returns transforms, bounds, purpose and visibility of every prim as JSON.
+func (s *ComposedStage) GeomJSON(time float64, purposes string) (string, error) {
+	cu := C.CString(purposes)
+	defer C.free(unsafe.Pointer(cu))
+	out, ok := takeCString(C.freeusd_composed_stage_geom_json_utf8(s.p, C.double(time), cu))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
 // Close releases the stage.
 func (s *ComposedStage) Close() {
 	if s != nil && s.p != nil {

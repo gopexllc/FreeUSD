@@ -328,6 +328,13 @@ int freeusd_composed_stage_prim_paths_utf8(const(FreeusdComposedStage)* stage, c
 FreeusdComposedStage* freeusd_composed_stage_open_ex_utf8(const(char)* root_path_utf8, const(char)* load_rules_utf8,
                                                           const(char)* population_mask_utf8);
 int freeusd_composed_stage_prim_load_state(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8);
+int freeusd_composed_stage_local_transform(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8, double time,
+                                           double* out_matrix, int* out_resets);
+int freeusd_composed_stage_local_to_world(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8, double time,
+                                          double* out_matrix);
+int freeusd_composed_stage_world_bound(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8, double time,
+                                       const(char)* purposes_utf8, double* out_min, double* out_max);
+char* freeusd_composed_stage_geom_json_utf8(const(FreeusdComposedStage)* stage, double time, const(char)* purposes_utf8);
 int freeusd_composed_stage_specifier(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8);
 char* freeusd_composed_stage_value_at_time_json_utf8(const(FreeusdComposedStage)* stage,
     const(char)* attr_path_utf8, double time);
