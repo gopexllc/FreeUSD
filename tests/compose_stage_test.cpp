@@ -168,6 +168,31 @@ void TestCycles() {
   Check(l1 && l1->children.empty(), "cycles: no namespace is invented");
 }
 
+void TestInstancing() {
+  auto s = Open("instance_root.usda");
+  if (!s) return;
+  const auto* a = s->GetPrim("/Room/ChairA");
+  const auto* b = s->GetPrim("/Room/ChairB");
+  const auto* blue = s->GetPrim("/Room/ChairBlue");
+  Check(a && a->instance && b && b->instance && blue && blue->instance, "instancing: instanceable prims with arcs are instances");
+  Check(a && b && a->prototype == b->prototype, "instancing: same arcs share a prototype");
+  Check(a && blue && a->prototype != blue->prototype, "instancing: a different variant selection needs its own prototype");
+  Check(a && a->children.empty(), "instancing: instances have no children of their own");
+  Check(s->Prototypes().size() == 2, "instancing: two prototypes");
+  const auto* ni = s->GetPrim("/Room/NotInstanced");
+  Check(ni && !ni->instance && Join(ni->children) == "Seat", "instancing: not instanceable, not an instance");
+  const auto* na = s->GetPrim("/Room/NoArcs");
+  Check(na && !na->instance && Join(na->children) == "Kid", "instancing: instanceable without arcs is not an instance");
+  Check(Near(Real(*s, "/Room/ChairA.height"), 5), "instancing: the instance prim keeps its local opinions");
+  Check(Near(Real(*s, "/Room/ChairA/Seat.width"), 2), "instancing: local opinions below an instance are ignored");
+  Check(s->ProxyToPrototype("/Room/ChairA/Seat") == a->prototype + "/Seat", "instancing: instance proxy maps into the prototype");
+  if (a) {
+    const auto* proto = s->GetPrim(a->prototype);
+    Check(proto && Join(proto->children) == "Seat" && proto->properties.empty(), "instancing: prototype root has namespace only");
+    Check(s->ResolveSpecifier(a->prototype) == 0, "instancing: prototype root is a def");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -176,6 +201,7 @@ int main() {
   TestSpecifier();
   TestOrder();
   TestCycles();
+  TestInstancing();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

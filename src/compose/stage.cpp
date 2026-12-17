@@ -6,6 +6,7 @@
 #include "freeusd/compose/schemaRegistry.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <map>
 #include <cmath>
 #include <fstream>
@@ -1177,13 +1178,42 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
   }
   stage->root_stack_ = im.StackFor(root);
 
-  // Populate depth first.
-  std::function<void(const std::string&, int)> populate = [&](const std::string& path, int parent) {
+  // Instances with the same composition arcs share one prototype.
+  std::map<std::string, std::string> prototype_by_key;
+  struct PendingPrototype { std::string proto, source; int outer_depth; };
+  std::vector<PendingPrototype> pending_prototypes;
+
+  // Populate depth first. \p source is the path whose prim index is used (differs from \p path
+  // inside prototypes, which are composed from their source instance minus its local opinions).
+  std::function<void(const std::string&, const std::string&, int, const std::string&, int)> populate =
+      [&](const std::string& path, const std::string& source, int parent, const std::string& proto_source,
+          int outer_depth) {
     ComposedPrim prim;
     prim.path = path;
     prim.name = path == "/" ? std::string() : LastElement(path);
     prim.parent = parent;
-    prim.index = im.Get(stage->root_stack_, path, false);
+    prim.prototype_source = proto_source;
+    prim.index = im.Get(stage->root_stack_, source, false);
+    // Inside a prototype, opinions at the instance's own namespace in the root layer stack
+    // (the root node and its ancestral copies) do not count.
+    // Only arcs introduced at the instance or below (OpenUSD's instanceable nodes) count: the
+    // root node and arcs copied down from the instance's ancestors are skipped.
+    if (!proto_source.empty()) {
+      const int instance_depth = static_cast<int>(std::count(proto_source.begin(), proto_source.end(), '/'));
+      // Arcs authored by the instance's local opinions on its descendants are ignored with
+      // everything they bring in.
+      auto& nodes = prim.index.nodes;
+      std::function<bool(int)> local = [&](int i) -> bool {
+        const auto& n = nodes[static_cast<std::size_t>(i)];
+        if (n.parent < 0) return false;
+        if (n.parent == 0) return !n.implied && n.origin < 0 && n.namespace_depth > outer_depth;
+        return local(n.parent);
+      };
+      for (std::size_t i = 0; i < nodes.size(); ++i) {
+        auto& n = nodes[i];
+        if (i == 0 || n.namespace_depth < instance_depth || local(static_cast<int>(i))) n.inert = true;
+      }
+    }
     std::set<std::pair<const LayerStack*, std::string>> sites;
     for (int ni : prim.index.strength_order) {
       const auto& n = prim.index.nodes[static_cast<std::size_t>(ni)];
@@ -1199,7 +1229,8 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     stage->prim_index_[path] = me;
     stage->prims_.push_back(std::move(prim));
     ComposedPrim& p = stage->prims_[me];
-    if (path != "/") {
+    const bool prototype_root = !proto_source.empty() && path.rfind('/') == 0;
+    if (path != "/" && !prototype_root) {
       Value active;
       if (stage->ResolveField(path, "active", &active) && !active.ints.empty() && active.ints[0] == 0) p.active = false;
     }
@@ -1219,8 +1250,8 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     // Relocations in the root layer stack move children in and out of this prim.
     std::vector<std::string> moved_in;
     for (const auto& [from, to] : stage->root_stack_->relocates) {
-      if (ParentPath(from) == path) names.erase(std::remove(names.begin(), names.end(), LastElement(from)), names.end());
-      if (ParentPath(to) == path) moved_in.push_back(LastElement(to));
+      if (ParentPath(from) == source) names.erase(std::remove(names.begin(), names.end(), LastElement(from)), names.end());
+      if (ParentPath(to) == source) moved_in.push_back(LastElement(to));
     }
     std::sort(moved_in.begin(), moved_in.end(), DictionaryLess);
     for (const auto& n : moved_in) {
@@ -1237,16 +1268,108 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     std::sort(props.begin(), props.end(), DictionaryLess);
     if (prop_order) props = Reorder(props, prop_order->strings);
     p.properties = props;
+    if (prototype_root) {
+      // A prototype root carries only namespace: no properties or metadata of its own.
+      p.properties.clear();
+      p.opinions.clear();
+    }
     p.children = p.active ? names : std::vector<std::string>();
     if (!p.active) return;
-    for (const auto& n : names) populate(ChildPath(path, n), static_cast<int>(me));
+    if (path != "/" && !prototype_root) {
+      Value inst;
+      bool instanceable = stage->ResolveField(path, "instanceable", &inst) && !inst.ints.empty() && inst.ints[0] != 0;
+      std::string key;
+      bool direct = false;
+      if (instanceable) {
+        // The instancing key (as in OpenUSD): every arc introduced at this prim (not copied from
+        // an ancestor) whose subtree brings in specs, with its target site and time offset.
+        const auto& nodes = p.index.nodes;
+        std::vector<char> has_specs(nodes.size(), 0);
+        for (std::size_t i = nodes.size(); i-- > 0;) {
+          const auto& n = nodes[i];
+          if (n.culled) continue;
+          bool s = false;
+          for (const auto& e : n.stack->layers) s = s || e.layer->FindSpec(n.path) != nullptr;
+          for (int c : n.children) s = s || has_specs[static_cast<std::size_t>(c)];
+          has_specs[i] = s;
+        }
+        for (int ni : p.index.strength_order) {
+          if (ni == 0) continue;
+          const auto& n = nodes[static_cast<std::size_t>(ni)];
+          if (n.culled || n.inert || n.ancestral || !has_specs[static_cast<std::size_t>(ni)]) continue;
+          char buf[64];
+          std::snprintf(buf, sizeof buf, "|%p|%d|%.17g|%.17g|", static_cast<const void*>(n.stack),
+                        static_cast<int>(n.arc), n.offset.offset, n.offset.scale);
+          key += buf + n.path + "\n";
+          direct = true;
+        }
+        // Authored variant selections are part of the key, even for sets the prim lacks.
+        if (direct) {
+          std::map<std::string, std::string> sel;
+          for (int ni : p.index.strength_order) {
+            const auto& n = nodes[static_cast<std::size_t>(ni)];
+            if (n.inert || n.culled) continue;
+            for (const auto& e : n.stack->layers) {
+              const Value* v = e.layer->FindField(n.path, "variantSelection");
+              if (!v) continue;
+              for (std::size_t i = 0; i + 1 < v->strings.size(); i += 2) sel.emplace(v->strings[i], v->strings[i + 1]);
+            }
+          }
+          for (const auto& [k, v] : sel) key += "{" + k + "=" + v + "}";
+        }
+        if (!direct) key.clear();
+      }
+      if (!key.empty()) {
+        auto it = prototype_by_key.find(key);
+        if (it == prototype_by_key.end()) {
+          const std::string proto = "/__Prototype_" + std::to_string(prototype_by_key.size() + 1);
+          it = prototype_by_key.emplace(key, proto).first;
+          const int depth_here = static_cast<int>(std::count(source.begin(), source.end(), '/'));
+          pending_prototypes.push_back({proto, source, proto_source.empty() ? depth_here : outer_depth});
+        }
+        ComposedPrim& ip = stage->prims_[me];
+        ip.instance = true;
+        ip.prototype = it->second;
+        ip.children.clear();
+        return;
+      }
+    }
+    const std::string child_source = source;
+    for (const auto& n : names) {
+      populate(ChildPath(path, n), ChildPath(child_source, n), static_cast<int>(me), proto_source, outer_depth);
+    }
   };
-  populate("/", -1);
+  populate("/", "/", -1, std::string(), 0);
+  // Prototypes (and prototypes they need for nested instances) after the stage namespace.
+  for (std::size_t i = 0; i < pending_prototypes.size(); ++i) {
+    const PendingPrototype pp = pending_prototypes[i];
+    stage->prototypes_.push_back(pp.proto);
+    populate(pp.proto, pp.source, -1, pp.source, pp.outer_depth);
+  }
   return stage;
+}
+
+std::string ComposedStage::ProxyToPrototype(const std::string& path) const {
+  // Find the nearest ancestor that is a populated instance.
+  for (std::string p = path; p != "/" && !p.empty();) {
+    const std::size_t slash = p.rfind('/');
+    const std::string parent = slash == 0 ? "/" : p.substr(0, slash);
+    if (parent == "/") break;
+    auto it = prim_index_.find(parent);
+    if (it != prim_index_.end() && prims_[it->second].instance) {
+      const std::string rest = path.substr(parent.size());
+      return ProxyToPrototype(prims_[it->second].prototype + rest);
+    }
+    p = parent;
+  }
+  return path;
 }
 
 const ComposedPrim* ComposedStage::GetPrim(const std::string& path) const noexcept {
   auto it = prim_index_.find(path);
+  if (it != prim_index_.end()) return &prims_[it->second];
+  if (prototypes_.empty()) return nullptr;
+  it = prim_index_.find(ProxyToPrototype(path));
   return it == prim_index_.end() ? nullptr : &prims_[it->second];
 }
 
@@ -1369,11 +1492,15 @@ bool ComposedStage::ResolveField(const std::string& path, const std::string& fie
 int ComposedStage::ResolveSpecifier(const std::string& prim_path) const {
   const auto ops = OpinionsFor(prim_path);
   const ComposedPrim* prim = GetPrim(prim_path);
+  if (prim && !prim->prototype_source.empty() && prim->path.find('/', 1) == std::string::npos) return 0;  // prototype root
   const PrimIndex& idx = prim ? prim->index : IndexFor(prim_path);
   // Spec 12.2.1 with the reading that matches observed behavior: a class opinion reached
   // through a direct inherit (an inherit arc authored on this prim itself, not one that comes
   // from an ancestor's arcs) does not decide the specifier; def opinions always count.
-  const int depth = Depth(prim_path);
+  // Inside a prototype, depths are those of the source instance's namespace.
+  const int depth = prim && !prim->prototype_source.empty()
+                        ? Depth(prim->prototype_source) + Depth(prim_path) - 1
+                        : Depth(prim_path);
   auto under_direct_inherit = [&](int node) {
     for (int k = node; k >= 0; k = idx.nodes[static_cast<std::size_t>(k)].parent) {
       const auto& n = idx.nodes[static_cast<std::size_t>(k)];
@@ -1582,8 +1709,16 @@ std::string ComposedStage::MapToStage(const ComposedPrim& prim, int node, const 
     if (n.parent < 0) break;
     f = ComposeMaps(n.map_to_parent, f);
   }
-  const std::string p = MapThrough(f, path);
-  return p.empty() ? p : StripVariants(p);
+  std::string p = MapThrough(f, path);
+  if (p.empty()) return p;
+  p = StripVariants(p);
+  if (!prim.prototype_source.empty() && HasPrefix(p, prim.prototype_source)) {
+    // Inside a prototype, the source instance's namespace is the prototype's.
+    const std::size_t second = prim.path.find('/', 1);
+    const std::string proto_root = second == std::string::npos ? prim.path : prim.path.substr(0, second);
+    p = ReplacePrefix(p, prim.prototype_source, proto_root);
+  }
+  return p;
 }
 
 std::vector<std::string> ComposedStage::ResolveTargets(const std::string& prop_path, const std::string& field) const {
@@ -1621,6 +1756,7 @@ std::map<std::string, std::string> ComposedStage::ResolveVariantSelections(const
   std::map<std::string, std::string> out;
   const ComposedPrim* prim = GetPrim(prim_path);
   if (!prim) return out;
+  if (!prim->prototype_source.empty() && prim->path.find('/', 1) == std::string::npos) return out;  // prototype root
   // Variant sets the prim has: composed variantSetNames over every non-ancestral site.
   std::set<std::string> sets;
   for (int ni : prim->index.strength_order) {

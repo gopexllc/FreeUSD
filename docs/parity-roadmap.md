@@ -58,7 +58,7 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | Composition | Prim index with correct strength ordering across local, inherits, variants, relocates, references, payloads, specializes | partial: new engine `freeusd::compose` matches OpenUSD on 242 of 249 random scenes (see [composition-engine.md](composition-engine.md)); `usd::Stage` specifier and value reads on file-opened stages now come from the engine |
 | Composition | List-op composition for every list-valued field | implemented in `freeusd::compose` |
 | Composition | Relocates per spec, including ancestral arcs | partial |
-| Composition | Instancing (instanceable prims, prototypes) | missing |
+| Composition | Instancing (instanceable prims, prototypes) | implemented in `freeusd::compose`: 56 of 60 random instancing scenes match OpenUSD; instance proxies resolve through prototypes |
 | Composition | Value clips | missing |
 | Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | partial: all but clips and splines in `freeusd::compose` |
 | Stage | Load / unload payloads, population masks, edit targets that write | partial |
