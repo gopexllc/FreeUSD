@@ -19,6 +19,7 @@
 #include "freeusd/gf/vec3f.hpp"
 #include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/compose/geom.hpp"
+#include "freeusd/compose/shade.hpp"
 #include "freeusd/compose/variableExpression.hpp"
 #include "freeusd/io/usda.hpp"
 #include "freeusd/pcp/layerStack.hpp"
@@ -5469,3 +5470,54 @@ int freeusd_stage_editor_save(FreeusdStageEditor* editor) {
 }
 
 void freeusd_stage_editor_free(FreeusdStageEditor* editor) { delete editor; }
+
+int freeusd_composed_stage_bound_material_utf8(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                               const char* purpose_utf8, char** out_material_utf8,
+                                               char** out_binding_utf8) {
+  if (out_material_utf8) *out_material_utf8 = nullptr;
+  if (out_binding_utf8) *out_binding_utf8 = nullptr;
+  if (!stage || !stage->inner || !prim_path_utf8) {
+    set_error("freeusd_composed_stage_bound_material_utf8: null argument");
+    return -1;
+  }
+  try {
+    clear_error();
+    if (!stage->inner->GetPrim(prim_path_utf8) || std::string(prim_path_utf8) == "/") return -1;
+    freeusd::compose::BoundMaterial b;
+    if (!freeusd::compose::ComputeBoundMaterial(*stage->inner, prim_path_utf8, purpose_utf8 ? purpose_utf8 : "", &b)) {
+      return 0;
+    }
+    if (out_material_utf8 && !b.material.empty()) *out_material_utf8 = dup_cstr(b.material);
+    if (out_binding_utf8) *out_binding_utf8 = dup_cstr(b.binding);
+    return 1;
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return -1;
+  }
+}
+
+char* freeusd_composed_stage_material_bindings_json_utf8(const FreeusdComposedStage* stage, const char* purposes_utf8) {
+  if (!stage || !stage->inner) {
+    set_error("freeusd_composed_stage_material_bindings_json_utf8: null stage");
+    return nullptr;
+  }
+  try {
+    std::vector<std::string> ps;
+    std::string cur;
+    for (const char* c = purposes_utf8 ? purposes_utf8 : "";; ++c) {
+      if (*c == ',' || *c == 0) {
+        if (!cur.empty()) ps.push_back(cur);
+        cur.clear();
+        if (*c == 0) break;
+      } else if (*c != ' ') {
+        cur += *c;
+      }
+    }
+    if (ps.empty()) ps.push_back("allPurpose");
+    clear_error();
+    return dup_cstr(freeusd::compose::MaterialBindingsToJson(*stage->inner, ps));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}

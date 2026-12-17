@@ -1,0 +1,31 @@
+#usda 1.0
+# Material binding resolution (docs/material-binding.md). Written for this project; expected
+# results were checked against OpenUSD as a black box (scripts/shade_openusd_conformance.py).
+def Scope "Looks" {
+  def Material "M1" {}
+  def Material "M2" {}
+  def Material "M3" {}
+  def Material "M4" {}
+}
+def Xform "Root" (prepend apiSchemas = ["MaterialBindingAPI", "CollectionAPI:zz", "CollectionAPI:aa", "CollectionAPI:mm"]) {
+  rel material:binding = </Looks/M1>
+  rel material:binding:collection:zz = [</Root.collection:zz>, </Looks/M2>]
+  rel material:binding:collection:aa = [</Root.collection:aa>, </Looks/M3>]
+  rel material:binding:collection:mm = [</Root.collection:mm>, </Looks/M4>] ( bindMaterialAs = "strongerThanDescendants" )
+  rel material:binding:collection:full:qq = [</Root.collection:zz>, </Looks/M4>]
+  rel collection:zz:includes = </Root/A>
+  rel collection:aa:includes = </Root/A>
+  rel collection:mm:includes = </Root/B/C>
+  def Xform "A" { }
+  def Xform "B" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </Looks/M2>
+    def Xform "C" { }
+    def Xform "D" { }
+  }
+  def Xform "E" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+    rel material:binding = </Looks/M2> ( bindMaterialAs = "strongerThanDescendants" )
+    def Xform "F" (prepend apiSchemas = ["MaterialBindingAPI"]) {
+       rel material:binding = </Looks/M3> ( bindMaterialAs = "strongerThanDescendants" )
+    }
+  }
+}

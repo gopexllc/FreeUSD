@@ -1326,6 +1326,25 @@ FREEUSD_C_API int freeusd_stage_editor_save(FreeusdStageEditor* editor);
 
 FREEUSD_C_API void freeusd_stage_editor_free(FreeusdStageEditor* editor);
 
+/*
+ * UsdShade material binding resolution (see docs/material-binding.md). @p purpose_utf8 is
+ * "allPurpose" (or NULL / empty), "full", "preview" or another material purpose.
+ */
+
+/**
+ * Material bound to a prim. Returns 1 when a binding applies (@p *out_material_utf8 is the
+ * material path, or NULL when the winning binding targets no Material; @p *out_binding_utf8 is
+ * the winning binding relationship; free both with @ref freeusd_string_free), 0 when none
+ * applies, -1 when the prim is not on the stage. Either out pointer may be NULL.
+ */
+FREEUSD_C_API int freeusd_composed_stage_bound_material_utf8(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                                             const char* purpose_utf8, char** out_material_utf8,
+                                                             char** out_binding_utf8);
+
+/** Bound material and binding of every prim for each of the comma-separated @p purposes_utf8, as JSON. */
+FREEUSD_C_API char* freeusd_composed_stage_material_bindings_json_utf8(const FreeusdComposedStage* stage,
+                                                                       const char* purposes_utf8);
+
 /**
  * JSON snapshot of the composed stage (see include/freeusd/compose/json.hpp). Every binding
  * returns this text unchanged, which makes it the cross-language contract. Free with

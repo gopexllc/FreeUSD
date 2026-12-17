@@ -286,3 +286,21 @@ func TestStageEditor(t *testing.T) {
 		t.Fatal("saved stage misses /World/Box")
 	}
 }
+
+func TestMaterialBinding(t *testing.T) {
+	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "material_binding.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	m, b, ok, err := s.BoundMaterial("/Root/A", "full")
+	if err != nil || !ok || m != "/Looks/M4" || b != "/Root.material:binding:collection:full:qq" {
+		t.Fatalf("bound: %q %q %v %v", m, b, ok, err)
+	}
+	if _, _, ok, err := s.BoundMaterial("/Looks", ""); ok || err != nil {
+		t.Fatal("/Looks has no binding")
+	}
+	if _, _, _, err := s.BoundMaterial("/Nope", ""); err == nil {
+		t.Fatal("missing prim accepted")
+	}
+}

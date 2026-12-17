@@ -2535,6 +2535,37 @@ func (s *ComposedStage) WorldBound(primPath string, time float64, purposes strin
 	return min, max, r == 1, nil
 }
 
+// BoundMaterial returns the material bound to a prim for a purpose ("" or "allPurpose", "full",
+// "preview"): the material path ("" when the winning binding targets no Material) and the
+// winning binding relationship. ok is false when no binding applies; err is set when the prim
+// is not on the stage.
+func (s *ComposedStage) BoundMaterial(primPath, purpose string) (material, binding string, ok bool, err error) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	cu := C.CString(purpose)
+	defer C.free(unsafe.Pointer(cu))
+	var cm, cb *C.char
+	r := C.freeusd_composed_stage_bound_material_utf8(s.p, cp, cu, &cm, &cb)
+	if r < 0 {
+		return "", "", false, errors.New("prim " + primPath + " is not on the stage")
+	}
+	material, _ = takeCString(cm)
+	binding, _ = takeCString(cb)
+	return material, binding, r == 1, nil
+}
+
+// MaterialBindingsJSON returns the bound material and binding of every prim for each of the
+// comma-separated purposes as JSON.
+func (s *ComposedStage) MaterialBindingsJSON(purposes string) (string, error) {
+	cu := C.CString(purposes)
+	defer C.free(unsafe.Pointer(cu))
+	out, ok := takeCString(C.freeusd_composed_stage_material_bindings_json_utf8(s.p, cu))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
 // GeomJSON returns transforms, bounds, purpose and visibility of every prim as JSON.
 func (s *ComposedStage) GeomJSON(time float64, purposes string) (string, error) {
 	cu := C.CString(purposes)

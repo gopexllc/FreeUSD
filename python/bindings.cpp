@@ -12,6 +12,7 @@
 #include "freeusd/ar/defaultResolver.hpp"
 #include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/compose/geom.hpp"
+#include "freeusd/compose/shade.hpp"
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/ar/resolvedPath.hpp"
 #include "freeusd/gf/bbox3d.hpp"
@@ -532,6 +533,23 @@ PYBIND11_MODULE(_native, m) {
               return out;
             },
             py::arg("expression"), py::arg("anchor") = "/", py::arg("include_properties") = false)
+        .def(
+            "bound_material",
+            [](const fc::ComposedStage& s, const std::string& path, const std::string& purpose) -> py::object {
+              if (!s.GetPrim(path) || path == "/") throw py::key_error(path);
+              fc::BoundMaterial b;
+              if (!fc::ComputeBoundMaterial(s, path, purpose, &b)) return py::none();
+              return py::make_tuple(b.material.empty() ? py::object(py::none()) : py::object(py::str(b.material)),
+                                    b.binding);
+            },
+            py::arg("prim_path"), py::arg("purpose") = "allPurpose",
+            "(material path or None, winning binding relationship), or None when no binding applies.")
+        .def(
+            "material_bindings_json",
+            [](const fc::ComposedStage& s, const std::vector<std::string>& purposes) {
+              return fc::MaterialBindingsToJson(s, purposes);
+            },
+            py::arg("purposes") = std::vector<std::string>{"allPurpose", "full", "preview"})
         .def("errors", [](const fc::ComposedStage& s) { return s.Errors(); })
         .def("prim_paths",
              [](const fc::ComposedStage& s) {
