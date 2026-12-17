@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 // composedump: print a composed stage (freeusd::compose) as JSON for differential tests.
 //
-//   freeusd_composedump [--no-payloads] [--times t1,t2,...] root.usda
+//   freeusd_composedump [--no-payloads] [--load-rules r] [--mask m] [--load-state] [--times t1,t2,...] root.usda
 //   freeusd_composedump --collection /Prim.collection:name root.usda   (included paths)
 //   freeusd_composedump --match "<expression>" [--anchor /Prim] [--props] root.usda
 //
@@ -30,9 +30,14 @@ int main(int argc, char** argv) {
   std::string show;  // --opinions <path>: print the prim index and opinions instead
   std::string collection, match, anchor = "/";
   bool props = false;
+  std::string load_rules, mask;  // --load-rules "/A:all,/B:none", --mask "/A,/B"
+  bool load_state = false;       // --load-state: write "loaded" and "hasPayload" per prim
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--no-payloads") opt.load_payloads = false;
+    else if (a == "--load-rules" && i + 1 < argc) load_rules = argv[++i];
+    else if (a == "--mask" && i + 1 < argc) mask = argv[++i];
+    else if (a == "--load-state") load_state = true;
     else if (a == "--schema") with_schema = true;
     else if (a == "--opinions" && i + 1 < argc) show = argv[++i];
     else if (a == "--collection" && i + 1 < argc) collection = argv[++i];
@@ -48,10 +53,14 @@ int main(int argc, char** argv) {
     } else root = argv[i];
   }
   if (!root) {
-    std::fprintf(stderr, "usage: %s [--no-payloads] [--times a,b] root.usda\n", argv[0]);
+    std::fprintf(stderr, "usage: %s [--no-payloads] [--load-rules r] [--mask m] [--load-state] [--times a,b] root.usda\n", argv[0]);
     return 2;
   }
   std::string err;
+  if (!ParseLoadRulesAndMask(load_rules, mask, &opt, &err)) {
+    std::fprintf(stderr, "%s\n", err.c_str());
+    return 2;
+  }
   auto stage = ComposedStage::Open(root, opt, &err);
   if (!stage) {
     std::fprintf(stderr, "%s\n", err.c_str());
@@ -87,6 +96,7 @@ int main(int argc, char** argv) {
   }
   JsonOptions jo{times, with_schema};
   jo.evaluate_assets = assets;
+  jo.load_state = load_state;
   std::fputs(ToJson(*stage, jo).c_str(), stdout);
   return 0;
 }

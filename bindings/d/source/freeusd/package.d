@@ -702,6 +702,20 @@ final class ComposedStage {
         return new ComposedStage(h);
     }
 
+    /// Open with payload load rules ("/A:all,/A/B:none,/C:only") and a population mask ("/A,/B").
+    static ComposedStage openWithLoadRules(string path, string loadRules, string populationMask = "") {
+        auto h = freeusd_composed_stage_open_ex_utf8(path.toStringz, loadRules.toStringz, populationMask.toStringz);
+        if (h is null) {
+            throw new FreeUsdException(lastErrorMessage());
+        }
+        return new ComposedStage(h);
+    }
+
+    /// Load state of a prim: bit 1 loaded, bit 2 has a payload; -1 if not on the stage.
+    int loadState(string primPath) {
+        return freeusd_composed_stage_prim_load_state(handle, primPath.toStringz);
+    }
+
     void close() {
         if (handle !is null) {
             freeusd_composed_stage_free(handle);
@@ -894,4 +908,12 @@ unittest {
     ex.close();
     assert(assetExists("../../tests/fixtures/parity_package.usdz[textures/albedo.png]"));
     assert(!assetExists("../../tests/fixtures/parity_package.usdz[nope.png]"));
+}
+
+unittest {
+    auto stage = ComposedStage.openWithLoadRules("../../tests/fixtures/compose/payload_root.usda", "/:none,/C/D:all", "/A,/C");
+    assert(stage.loadState("/A") == 2);
+    assert(stage.loadState("/C/D") == 3);
+    assert(stage.loadState("/C/D/Kid") == 1);
+    assert(stage.loadState("/B") == -1);
 }

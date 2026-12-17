@@ -1,0 +1,11 @@
+#usda 1.0
+
+def Xform "Asset"
+{
+    int fromPayload = 2
+
+    def Xform "Kid"
+    {
+        int kid = 3
+    }
+}

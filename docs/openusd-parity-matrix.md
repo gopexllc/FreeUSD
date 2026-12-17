@@ -134,6 +134,7 @@ Status vocabulary:
 - `implemented`: USDZ package read and write in `freeusd::usdz` (stored entries, 64-byte alignment, first-layer rule), and `.usdz` root layers open through `usd::Stage` (`parity_package.usdz`, `tests/usdz_package_test.cpp`, [usdz-package.md](usdz-package.md)).
 - `implemented`: saving layers as `.usdc` and package-relative asset paths including nested packages (C ABI and Python, Go, Rust, D; checked against OpenUSD by `scripts/usdz_openusd_conformance.py`).
 - `implemented`: animation splines: USDA and USDC read and write, evaluation and value resolution, checked against OpenUSD by `scripts/spline_openusd_conformance.py` (see [splines.md](splines.md)).
+- `implemented`: payload load rules (all / only / none) and population masks in `freeusd::compose`, with loaded and has-payload state per prim, in the C ABI and Python, Go, Rust, D; checked against OpenUSD by `scripts/load_openusd_conformance.py` (see [load-rules.md](load-rules.md)).
 
 ### Composition Semantics
 

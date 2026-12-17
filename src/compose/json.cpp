@@ -116,6 +116,10 @@ std::string ToJson(const ComposedStage& stage, const JsonOptions& options) {
     out += ",\"typeName\":" + Esc(stage.ResolveField(p.path, "typeName", &v) && !v.strings.empty() ? v.strings[0] : "");
     out += std::string(",\"active\":") + (p.active ? "true" : "false");
     if (p.instance) out += ",\"prototype\":" + Esc(p.prototype);
+    if (options.load_state) {
+      out += std::string(",\"loaded\":") + (p.loaded ? "true" : "false");
+      out += std::string(",\"hasPayload\":") + (p.has_payload ? "true" : "false");
+    }
     out += ",\"kind\":" + Esc(stage.ResolveField(p.path, "kind", &v) && !v.strings.empty() ? v.strings[0] : "");
     out += ",\"children\":" + List(p.children);
     out += ",\"properties\":" + List(p.properties);

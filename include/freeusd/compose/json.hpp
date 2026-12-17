@@ -27,6 +27,8 @@ struct JsonOptions {
   bool schema = false;
   /// Write asset values with variable expressions evaluated (off in the contract snapshots).
   bool evaluate_assets = false;
+  /// Also write per prim "loaded" and "hasPayload" (off in the contract snapshots).
+  bool load_state = false;
 };
 
 FREEUSD_API std::string ToJson(const ComposedStage& stage, const JsonOptions& options = {});

@@ -204,3 +204,24 @@ func TestSplines(t *testing.T) {
 		t.Fatalf("spline r: %q", v)
 	}
 }
+
+func TestLoadRules(t *testing.T) {
+	root := filepath.Join("..", "..", "tests", "fixtures", "compose", "payload_root.usda")
+	s, err := OpenComposedStageWithLoadRules(root, "/:none,/C/D:all", "/A,/C")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if l, p, ok := s.LoadState("/A"); !ok || l || !p {
+		t.Fatalf("/A: %v %v %v", l, p, ok)
+	}
+	if l, p, ok := s.LoadState("/C/D/Kid"); !ok || !l || p {
+		t.Fatalf("/C/D/Kid: %v %v %v", l, p, ok)
+	}
+	if _, _, ok := s.LoadState("/B"); ok {
+		t.Fatal("/B is masked out")
+	}
+	if _, err := OpenComposedStageWithLoadRules(root, "/A:sometimes", ""); err == nil {
+		t.Fatal("bad rule accepted")
+	}
+}

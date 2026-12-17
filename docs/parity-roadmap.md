@@ -61,7 +61,7 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | Composition | Instancing (instanceable prims, prototypes) | implemented in `freeusd::compose`: 56 of 60 random instancing scenes match OpenUSD; instance proxies resolve through prototypes |
 | Composition | Value clips | implemented in `freeusd::compose` (see [value-clips.md](value-clips.md)): 200 of 200 random scenes match OpenUSD; manifests and interpolateMissingClipValues not yet |
 | Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | implemented in `freeusd::compose`, including splines |
-| Stage | Load / unload payloads, population masks, edit targets that write | partial |
+| Stage | Load / unload payloads, population masks, edit targets that write | partial: load rules and population masks implemented (see [load-rules.md](load-rules.md)), 300 of 300 random scenes match OpenUSD; edit targets open |
 | Stage | Collections and path expressions | implemented in `freeusd::compose` (see [collections.md](collections.md)): 191 of 200 random scenes match OpenUSD, all prim membership matches |
 | Spec 1.1 | Variable expressions in asset paths, sublayers, references, payloads, variant selections | implemented (see [variable-expressions.md](variable-expressions.md)) |
 | Spec 1.1 | Animation splines | implemented (see [splines.md](splines.md)): values, text and crate match OpenUSD on 300 of 300 random layers; inner loops follow the spec |

@@ -4898,6 +4898,43 @@ FreeusdComposedStage* freeusd_composed_stage_open_utf8(const char* root_path_utf
   }
 }
 
+FreeusdComposedStage* freeusd_composed_stage_open_ex_utf8(const char* root_path_utf8, const char* load_rules_utf8,
+                                                          const char* population_mask_utf8) {
+  if (!root_path_utf8 || !*root_path_utf8) {
+    set_error("freeusd_composed_stage_open_ex_utf8: empty path");
+    return nullptr;
+  }
+  try {
+    freeusd::compose::StageOptions opt;
+    std::string err;
+    if (!freeusd::compose::ParseLoadRulesAndMask(load_rules_utf8 ? load_rules_utf8 : "",
+                                                 population_mask_utf8 ? population_mask_utf8 : "", &opt, &err)) {
+      set_error(err);
+      return nullptr;
+    }
+    auto stage = freeusd::compose::ComposedStage::Open(root_path_utf8, opt, &err);
+    if (!stage) {
+      set_error(err.empty() ? "cannot open stage" : err);
+      return nullptr;
+    }
+    clear_error();
+    return new FreeusdComposedStage{std::move(stage)};
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  } catch (...) {
+    set_error("unknown exception");
+    return nullptr;
+  }
+}
+
+int freeusd_composed_stage_prim_load_state(const FreeusdComposedStage* stage, const char* prim_path_utf8) {
+  if (!stage || !stage->inner || !prim_path_utf8) return -1;
+  const auto* p = stage->inner->GetPrim(prim_path_utf8);
+  if (!p) return -1;
+  return (p->loaded ? 1 : 0) | (p->has_payload ? 2 : 0);
+}
+
 void freeusd_composed_stage_free(FreeusdComposedStage* stage) { delete stage; }
 
 char* freeusd_composed_stage_to_json_utf8(const FreeusdComposedStage* stage) {

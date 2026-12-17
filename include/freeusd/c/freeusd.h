@@ -1249,6 +1249,22 @@ typedef struct FreeusdComposedStage FreeusdComposedStage;
  */
 FREEUSD_C_API FreeusdComposedStage* freeusd_composed_stage_open_utf8(const char* root_path_utf8, int load_payloads);
 
+/**
+ * Open with payload load rules and a population mask. @p load_rules_utf8 lists rules as
+ * "/A:all,/A/B:none,/C:only" (later rules at the same path replace earlier ones; "/:none" first
+ * starts from nothing loaded); @p population_mask_utf8 lists paths as "/A,/B" (only prims at,
+ * above or below them are populated). Either may be NULL or empty. Returns NULL on failure.
+ */
+FREEUSD_C_API FreeusdComposedStage* freeusd_composed_stage_open_ex_utf8(const char* root_path_utf8,
+                                                                       const char* load_rules_utf8,
+                                                                       const char* population_mask_utf8);
+
+/**
+ * Load state of a prim: bit 1 set when it is loaded (no unloaded payload on it or an ancestor),
+ * bit 2 set when it has a payload arc. -1 if the prim is not on the stage.
+ */
+FREEUSD_C_API int freeusd_composed_stage_prim_load_state(const FreeusdComposedStage* stage, const char* prim_path_utf8);
+
 FREEUSD_C_API void freeusd_composed_stage_free(FreeusdComposedStage* stage);
 
 /**
