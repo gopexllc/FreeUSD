@@ -34,6 +34,7 @@
 #include "freeusd/compose/json.hpp"
 #include "freeusd/compose/schemaRegistry.hpp"
 #include "freeusd/compose/stage.hpp"
+#include "freeusd/compose/variableExpression.hpp"
 #include "freeusd/usd/crateFile.hpp"
 #include "freeusd/usdc/usdaExport.hpp"
 #include "freeusd/usdc/writer.hpp"
@@ -394,6 +395,10 @@ PYBIND11_MODULE(_native, m) {
     namespace fc = freeusd::compose;
     auto compose = m.def_submodule("compose");
     compose.doc() = "Spec-driven composition engine (prim indexes, value resolution) and format conversion.";
+    compose.def(
+        "evaluate_variable_expression_json",
+        [](const std::string& expr, const std::string& vars) { return fc::EvaluateVariableExpressionJson(expr, vars); },
+        py::arg("expression"), py::arg("variables_usda") = std::string());
     py::class_<fc::ComposedStage>(compose, "ComposedStage")
         .def_static(
             "open",
@@ -468,6 +473,15 @@ PYBIND11_MODULE(_native, m) {
              [](const fc::ComposedStage& s, const std::string& path) {
                return s.GetPrim(path) ? s.ResolveSpecifier(path) : -1;
              })
+        .def(
+            "evaluated_value_at_time_json",
+            [](const fc::ComposedStage& s, const std::string& attr, double time) -> py::object {
+              freeusd::usdc::Value v;
+              if (!s.ResolveAtTime(attr, time, &v)) return py::none();
+              s.EvaluateAssetPaths(attr, &v);
+              return py::str(fc::ValueToJson(v));
+            },
+            py::arg("attr_path"), py::arg("time") = 0.0)
         .def("value_at_time_json",
              [](const fc::ComposedStage& s, const std::string& attr, double time) -> py::object {
                freeusd::usdc::Value v;

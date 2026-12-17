@@ -1,0 +1,14 @@
+#usda 1.0
+(
+    expressionVariables = {
+        string ASSET = "overridden by the referencing stage"
+        string LOD = "high"
+    }
+)
+
+def "R" (
+    references = @`"expr_leaf_${ASSET}_${LOD}.usda"`@</L>
+)
+{
+    asset model = @`"${ASSET}_${LOD}.usdc"`@
+}

@@ -1379,6 +1379,21 @@ FREEUSD_C_API char* freeusd_ar_anchor_asset_path_utf8(const char* asset_path_utf
 /** 1 when the file or (possibly nested) packaged file exists, else 0. */
 FREEUSD_C_API int freeusd_ar_asset_exists_utf8(const char* path_utf8);
 
+/**
+ * Evaluate a variable expression (for example "`\"${ASSET}/model.usda\"`") against
+ * variables given as USDA dictionary text (for example "{ string ASSET = \"chair\" }"; may be
+ * empty). Returns JSON {"value": ..., "errors": [...]}; free with freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_evaluate_variable_expression_json_utf8(const char* expression_utf8,
+                                                                  const char* variables_usda_utf8);
+
+/**
+ * Like freeusd_composed_stage_value_at_time_json_utf8, with variable expressions in asset
+ * values evaluated using the expressionVariables of the layer stack that authored the value.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_evaluated_value_at_time_json_utf8(const FreeusdComposedStage* stage,
+                                                                            const char* attr_path_utf8, double time);
+
 #ifdef __cplusplus
 }
 #endif

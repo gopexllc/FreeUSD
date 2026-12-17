@@ -273,7 +273,7 @@ def main():
         roots = sorted(f for f in os.listdir(fdir) if f.endswith('_root.usda'))
         for f in roots:
             root = os.path.join(fdir, f)
-            r = subprocess.run([dump, root], capture_output=True, text=True, timeout=60)
+            r = subprocess.run([dump, "--assets", root], capture_output=True, text=True, timeout=60)
             diffs = compare(json.loads(r.stdout), oracle_dump(root))
             print(f'{f}: {"OK" if not diffs else str(len(diffs)) + " differences"}')
             for x in diffs[:10]: print('   ', x[:300])
@@ -290,7 +290,7 @@ def main():
         except Exception as e:
             skipped += 1; continue
         try:
-            r = subprocess.run([dump, root], capture_output=True, text=True, timeout=30)
+            r = subprocess.run([dump, "--assets", root], capture_output=True, text=True, timeout=30)
         except subprocess.TimeoutExpired:
             failed += 1; print(f'seed {seed}: freeusd timed out ({d})'); continue
         if r.returncode:

@@ -169,3 +169,20 @@ func TestPackagePathsAndUsdcSave(t *testing.T) {
 		t.Fatal("usdz save should fail")
 	}
 }
+
+func TestVariableExpressions(t *testing.T) {
+	if got := EvaluateVariableExpressionJSON("`\"${A}/f\"`", "{ string A = \"x\" }"); got != `{"value":"x/f","errors":[]}` {
+		t.Fatalf("expression: %s", got)
+	}
+	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "expr_root.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, ok := s.EvaluatedValueAtTimeJSON("/P.model", 0); !ok || v != `"chair_high.usdc"` {
+		t.Fatalf("model: %q", v)
+	}
+	if v, ok := s.ValueAtTimeJSON("/P.c", 0); !ok || v != "1" {
+		t.Fatalf("variant: %q", v)
+	}
+}

@@ -367,11 +367,56 @@ struct ComposedStage::Impl {
 
   // ---- layer stacks ----
 
-  const LayerStack* StackFor(const std::shared_ptr<const Layer>& root) {
-    auto it = stacks.find(root->Identifier());
+  // Expression variables of a stack rooted at \p root opened from a stack with \p inherited.
+  static ExprVariables StackVariables(const Layer& root, const ExprVariables* inherited) {
+    ExprVariables vars;
+    const Value* v = root.FindField("/", "expressionVariables");
+    if (v && v->dictionary) vars = VariablesFromDictionary(*v->dictionary);
+    if (inherited) {
+      for (const auto& [k, val] : *inherited) vars[k] = val;
+    }
+    return vars;
+  }
+
+  static std::string VariablesKey(const ExprVariables& vars) {
+    std::string k;
+    for (const auto& [name, v] : vars) k += "\n" + name + "=" + std::to_string(static_cast<int>(v.kind)) + v.ToJson();
+    return k;
+  }
+
+  // Evaluate an asset path or selection that may be a variable expression. Returns false (and
+  // reports) when evaluation fails or does not give a string.
+  bool EvalString(const std::string& text, const LayerStack& st, const std::string& what, std::string* out) {
+    if (!IsVariableExpression(text)) {
+      *out = text;
+      return true;
+    }
+    const ExprResult r = EvaluateVariableExpression(text, st.expression_variables);
+    if (!r.errors.empty()) {
+      Error(what + " " + text + ": " + r.errors[0]);
+      return false;
+    }
+    if (r.value.kind == ExprValue::Kind::None) {
+      *out = std::string();
+      return true;
+    }
+    if (r.value.kind != ExprValue::Kind::String) {
+      Error(what + " " + text + ": expression must evaluate to a string");
+      return false;
+    }
+    *out = r.value.s;
+    return true;
+  }
+
+  const LayerStack* StackFor(const std::shared_ptr<const Layer>& root, const ExprVariables* inherited = nullptr) {
+    ExprVariables vars = StackVariables(*root, inherited);
+    const std::string key = root->Identifier() + VariablesKey(vars);
+    auto it = stacks.find(key);
     if (it != stacks.end()) return it->second.get();
     auto st = std::make_unique<LayerStack>();
     st->root_identifier = root->Identifier();
+    st->key = key;
+    st->expression_variables = std::move(vars);
     std::vector<std::string> chain;
     AddLayer(st.get(), root, LayerOffset{}, &chain);
     for (const auto& e : st->layers) {
@@ -390,7 +435,7 @@ struct ComposedStage::Impl {
       }
     }
     const LayerStack* out = st.get();
-    stacks[root->Identifier()] = std::move(st);
+    stacks[key] = std::move(st);
     return out;
   }
 
@@ -402,7 +447,9 @@ struct ComposedStage::Impl {
     if (subs) {
       for (std::size_t i = 0; i < subs->strings.size(); ++i) {
         std::string err;
-        auto sub = cache->Open(subs->strings[i], layer->Identifier(), &err);
+        std::string asset;
+        if (!EvalString(subs->strings[i], *st, "sublayer", &asset) || asset.empty()) continue;
+        auto sub = cache->Open(asset, layer->Identifier(), &err);
         if (!sub) {
           Error("sublayer @" + subs->strings[i] + "@ of @" + layer->Identifier() + "@: " + err);
           continue;
@@ -456,7 +503,7 @@ struct ComposedStage::Impl {
   // ---- prim indexes ----
 
   static std::string Key(const LayerStack* st, const std::string& path, bool defer) {
-    return st->root_identifier + "\n" + path + (defer ? "\n1" : "\n0");
+    return st->key + "\n" + path + (defer ? "\n1" : "\n0");
   }
 
   const PrimIndex& Get(const LayerStack* st, const std::string& path, bool defer) {
@@ -679,16 +726,21 @@ struct ComposedStage::Impl {
         const Reference& r = tr.item;
         const auto& authoring = st.layers[static_cast<std::size_t>(tr.origin)];
         const LayerStack* target_stack = node.stack;
-        bool internal = r.asset_path.empty();
+        std::string asset;
+        if (!EvalString(r.asset_path, st, ArcTypeName(arc), &asset)) {
+          ++order;
+          continue;
+        }
+        bool internal = asset.empty();
         if (!internal) {
           std::string err;
-          auto layer = cache->Open(r.asset_path, authoring.layer->Identifier(), &err);
+          auto layer = cache->Open(asset, authoring.layer->Identifier(), &err);
           if (!layer) {
             Error(std::string(ArcTypeName(arc)) + " @" + r.asset_path + "@: " + err);
             ++order;
             continue;
           }
-          target_stack = StackFor(layer);
+          target_stack = StackFor(layer, &st.expression_variables);
         }
         std::string target = r.prim_path;
         if (target.empty()) {
@@ -932,8 +984,20 @@ struct ComposedStage::Impl {
         if (!v) continue;
         for (std::size_t i = 0; i + 1 < v->strings.size(); i += 2) {
           if (v->strings[i] == set) {
-            *out = v->strings[i + 1];
-            return true;
+            const std::string& sel = v->strings[i + 1];
+            if (!IsVariableExpression(sel)) {
+              *out = sel;
+              return true;
+            }
+            const ExprResult r = EvaluateVariableExpression(sel, n.stack->expression_variables);
+            if (r.errors.empty() && r.value.kind == ExprValue::Kind::String) {
+              *out = r.value.s;
+              return true;
+            }
+            if (r.errors.empty() && r.value.kind == ExprValue::Kind::None) {
+              *out = std::string();
+              return true;
+            }
           }
         }
       }
@@ -1482,6 +1546,31 @@ bool ComposedStage::ResolveDefault(const std::string& attr_path, Value* out) con
     return true;
   }
   return false;
+}
+
+void ComposedStage::EvaluateAssetPaths(const std::string& attr_path, Value* value) const {
+  if (!value || value->type != ValueType::Asset) return;
+  bool any = false;
+  for (const auto& s : value->strings) any = any || IsVariableExpression(s);
+  if (!any) return;
+  const ExprVariables* vars = nullptr;
+  const std::size_t dot = attr_path.find('.', attr_path.rfind('/') == std::string::npos ? 0 : attr_path.rfind('/'));
+  const std::string prim_path = dot == std::string::npos ? attr_path : attr_path.substr(0, dot);
+  const ComposedPrim* prim = GetPrim(prim_path);
+  const PrimIndex& idx = prim ? prim->index : IndexFor(prim_path);
+  for (const auto& op : OpinionsFor(attr_path)) {
+    if (!op.layer->FindField(op.path, "default") && !op.layer->FindField(op.path, "timeSamples")) continue;
+    if (op.node >= 0 && static_cast<std::size_t>(op.node) < idx.nodes.size() && idx.nodes[static_cast<std::size_t>(op.node)].stack) {
+      vars = &idx.nodes[static_cast<std::size_t>(op.node)].stack->expression_variables;
+    }
+    break;
+  }
+  static const ExprVariables kNone;
+  for (auto& s : value->strings) {
+    if (!IsVariableExpression(s)) continue;
+    const ExprResult r = EvaluateVariableExpression(s, vars ? *vars : kNone);
+    s = r.errors.empty() && r.value.kind == ExprValue::Kind::String ? r.value.s : std::string();
+  }
 }
 
 namespace {

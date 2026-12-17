@@ -13,6 +13,7 @@
 
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/compose/stage.hpp"
+#include "freeusd/compose/variableExpression.hpp"
 
 #ifndef FREEUSD_TEST_FIXTURES_DIR
 #error "FREEUSD_TEST_FIXTURES_DIR must be set by CMake"
@@ -243,6 +244,49 @@ void TestValueClips() {
 
 }  // namespace
 
+void TestVariableExpressions() {
+  using freeusd::compose::EvaluateVariableExpression;
+  using freeusd::compose::ExprValue;
+  freeusd::compose::ExprVariables vars;
+  freeusd::compose::VariablesFromUsda("{ string A = \"x\"\n int64 N = 2\n string[] L = [\"a\", \"b\"] }", &vars);
+  auto ok = [&](const char* e, const ExprValue& want) {
+    const auto r = EvaluateVariableExpression(e, vars);
+    Check(r.errors.empty() && r.value == want, std::string("expression ") + e + " -> " + r.value.ToJson());
+  };
+  auto bad = [&](const char* e) {
+    Check(!EvaluateVariableExpression(e, vars).errors.empty(), std::string("expression should fail: ") + e);
+  };
+  ok("`\"${A}/f\"`", ExprValue::String("x/f"));
+  ok("`${N}`", ExprValue::Int(2));
+  ok("`${Z:7}`", ExprValue::Int(7));
+  ok("`\"${Z}\"`", ExprValue::String("${Z}"));  // undefined in a string: left as written
+  ok("`if(eq(${A}, \"x\"), \"yes\", \"no\")`", ExprValue::String("yes"));
+  ok("`and(false, ${Q})`", ExprValue::Bool(false));
+  ok("`at(${L}, -1)`", ExprValue::String("b"));
+  ok("`len(${L})`", ExprValue::Int(2));
+  ok("`matches_regex(\"shot_1.usd\", \"shot_[0-9]\")`", ExprValue::Bool(true));
+  ok("`defined(\"A\", \"Z\")`", ExprValue::Bool(false));
+  bad("`${Z}`");
+  bad("`\"${N}\"`");
+  bad("`foo(1)`");
+  bad("`[true, 1]`");
+  bad("`  ${A}`");
+
+  auto stage = Open("expr_root.usda");
+  if (!stage) return;
+  Check(stage->Errors().empty(), "expr: no errors");
+  Value v;
+  Check(stage->ResolveDefault("/P.c", &v) && v.ints == std::vector<std::int64_t>{1}, "expr: variant selection");
+  Check(stage->ResolveDefault("/P.fromSub", &v), "expr: sublayer path");
+  Check(stage->ResolveDefault("/P.leaf", &v), "expr: referenced stack sees overridden variable");
+  Check(stage->ResolveDefault("/P.model", &v), "expr: model value");
+  stage->EvaluateAssetPaths("/P.model", &v);
+  Check(!v.strings.empty() && v.strings[0] == "chair_high.usdc", "expr: asset value in referenced stack");
+  Check(stage->ResolveDefault("/P.tex", &v), "expr: tex value");
+  stage->EvaluateAssetPaths("/P.tex", &v);
+  Check(!v.strings.empty() && v.strings[0] == "textures/chair.png", "expr: asset value in root stack");
+}
+
 int main() {
   TestArcs();
   TestRelocate();
@@ -252,6 +296,7 @@ int main() {
   TestInstancing();
   TestCollections();
   TestValueClips();
+  TestVariableExpressions();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

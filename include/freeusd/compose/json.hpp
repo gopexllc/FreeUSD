@@ -25,6 +25,8 @@ struct JsonOptions {
   /// defined) and "schemaValues" (each schema attribute's default-time value, fallback if not
   /// authored). Off in the contract snapshots.
   bool schema = false;
+  /// Write asset values with variable expressions evaluated (off in the contract snapshots).
+  bool evaluate_assets = false;
 };
 
 FREEUSD_API std::string ToJson(const ComposedStage& stage, const JsonOptions& options = {});

@@ -118,6 +118,9 @@ def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
     _, out = run([sys.executable, "scripts/usdz_openusd_conformance.py", dump, "--seeds", "100",
                   "--oracle-python", oracle], timeout=7200)
     rows.append(("Package paths, nested .usdz, save as .usdc", last_match(r"^usdz: (.*)$", out) or "did not finish"))
+    _, out = run([sys.executable, "scripts/varexpr_openusd_conformance.py", dump, "--seeds", "100",
+                  "--oracle-python", oracle], timeout=7200)
+    rows.append(("Variable expressions and scenes", last_match(r"^varexpr: (.*)$", out) or "did not finish"))
 
     _, out = run([oracle, "-I", "scripts/schema_openusd_conformance.py", dump])
     rows.append(("Schema registry vs OpenUSD", last_match(r"^schemas: (.*)$", out) or "did not finish"))
