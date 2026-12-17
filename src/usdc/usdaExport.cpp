@@ -588,7 +588,9 @@ class Exporter {
       }
     }
     decl += type_name + " " + name;
-    const std::string plain = type_name + " " + name;  // list op, connect and timeSamples lines
+    // list op, connect and timeSamples lines keep "uniform" (OpenUSD needs it to parse them back)
+    const std::string plain =
+        (var && !var->ints.empty() && var->ints[0] == 1 && !is_rel ? "uniform " : "") + type_name + " " + name;
 
     std::vector<std::string> meta;
     const Value* def = nullptr;

@@ -954,3 +954,97 @@ unittest {
     assert(stage.localToWorld("/W/C", 0, m) && m[12] == 1);
     assert(stage.geomJson(0).length > 0);
 }
+
+/// Writes opinions into a stage's layers with OpenUSD's authoring rules (docs/authoring.md).
+final class StageEditor {
+    private FreeusdStageEditor* handle;
+
+    private this(FreeusdStageEditor* handle) {
+        this.handle = handle;
+    }
+
+    ~this() {
+        close();
+    }
+
+    /// Open a root layer for editing.
+    static StageEditor open(string path) {
+        auto h = freeusd_stage_editor_open_utf8(path.toStringz);
+        if (h is null) {
+            throw new FreeUsdException(lastErrorMessage());
+        }
+        return new StageEditor(h);
+    }
+
+    /// Start a new, empty root layer that save() writes to path.
+    static StageEditor createNew(string path) {
+        auto h = freeusd_stage_editor_create_new_utf8(path.toStringz);
+        if (h is null) {
+            throw new FreeUsdException(lastErrorMessage());
+        }
+        return new StageEditor(h);
+    }
+
+    /// Run one edit command, e.g. apply("define", "/World", "Xform").
+    void apply(string[] words...) {
+        const(char)*[] ptrs;
+        foreach (w; words) {
+            ptrs ~= w.toStringz;
+        }
+        if (freeusd_stage_editor_apply_utf8(handle, ptrs.ptr, ptrs.length) != 0) {
+            throw new FreeUsdException(lastErrorMessage());
+        }
+    }
+
+    /// A layer of the root layer stack as USDA text ("" for the root layer).
+    string exportUsda(string layer = "") {
+        return takeOwnedCString(freeusd_stage_editor_export_usda_utf8(handle, layer.toStringz));
+    }
+
+    /// Snapshot of the edited stage (same format as ComposedStage.toJson).
+    string toJson() {
+        return takeOwnedCString(freeusd_stage_editor_to_json_utf8(handle));
+    }
+
+    /// Write every edited layer to its file.
+    void save() {
+        if (freeusd_stage_editor_save(handle) != 0) {
+            throw new FreeUsdException(lastErrorMessage());
+        }
+    }
+
+    void close() {
+        if (handle !is null) {
+            freeusd_stage_editor_free(handle);
+            handle = null;
+        }
+    }
+}
+
+unittest {
+    import std.algorithm.searching : canFind;
+    import std.file : tempDir, mkdirRecurse, rmdirRecurse;
+    import std.path : buildPath;
+    import std.process : thisProcessID;
+
+    const dir = buildPath(tempDir, "freeusd_d_edit_" ~ thisProcessID.to!string);
+    mkdirRecurse(dir);
+    scope (exit) rmdirRecurse(dir);
+    const root = buildPath(dir, "root.usda");
+    auto ed = StageEditor.createNew(root);
+    ed.apply("define", "/World/Box", "Cube");
+    ed.apply("set", "/World/Box.size", "2");
+    bool threw;
+    try {
+        ed.apply("arc", "/World", "references", "</A>", "9");
+    } catch (FreeUsdException) {
+        threw = true;
+    }
+    assert(threw);
+    const text = ed.exportUsda();
+    assert(text.canFind(`def Cube "Box"`) && text.canFind("double size = 2"));
+    ed.save();
+    auto stage = ComposedStage.open(root);
+    assert(stage.toJson().canFind(`"/World/Box"`));
+}
+

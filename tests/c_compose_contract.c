@@ -271,6 +271,29 @@ int main(void) {
     if (es) freeusd_composed_stage_free(es);
   }
 
+  {
+    /* Stage authoring: nothing is saved, the edited layer is only exported. */
+    FreeusdStageEditor* ed = freeusd_stage_editor_create_new_utf8("contract_edit.usda");
+    const char* define[] = {"define", "/World/Box", "Cube"};
+    const char* set[] = {"set", "/World/Box.size", "2"};
+    const char* rel[] = {"addtarget", "/World.r", "/World/Box", "1"};
+    const char* bad[] = {"arc", "/World", "references", "@a.usda@", "9"};
+    int ok = ed && freeusd_stage_editor_apply_utf8(ed, define, 3) == FREEUSD_OK &&
+             freeusd_stage_editor_apply_utf8(ed, set, 3) == FREEUSD_OK &&
+             freeusd_stage_editor_apply_utf8(ed, rel, 4) == FREEUSD_OK &&
+             freeusd_stage_editor_apply_utf8(ed, bad, 5) == FREEUSD_ERR_INVALID_ARGUMENT;
+    char* text = ed ? freeusd_stage_editor_export_usda_utf8(ed, NULL) : NULL;
+    char* json = ed ? freeusd_stage_editor_to_json_utf8(ed) : NULL;
+    if (!ok || !text || !strstr(text, "def Cube \"Box\"") || !strstr(text, "double size = 2") ||
+        !strstr(text, "prepend rel r = </World/Box>") || !json || !strstr(json, "\"/World/Box\"")) {
+      fprintf(stderr, "FAIL editor: %s\n", text ? text : "(null)");
+      g_fail = 1;
+    }
+    freeusd_string_free(text);
+    freeusd_string_free(json);
+    freeusd_stage_editor_free(ed);
+  }
+
   if (!g_fail) printf("c compose contract ok\n");
   return g_fail;
 }

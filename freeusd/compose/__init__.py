@@ -7,6 +7,7 @@ import importlib
 _compose = importlib.import_module("freeusd._native").compose
 
 ComposedStage = _compose.ComposedStage
+StageEditor = _compose.StageEditor
 convert_layer_file = _compose.convert_layer_file
 SCHEMA_REGISTRY_VERSION: str = _compose.SCHEMA_REGISTRY_VERSION
 
@@ -43,6 +44,7 @@ def schema_registry() -> dict:
 __all__ = [
     "ComposedStage",
     "SCHEMA_REGISTRY_VERSION",
+    "StageEditor",
     "convert_layer_file",
     "evaluate_spline",
     "evaluate_variable_expression",

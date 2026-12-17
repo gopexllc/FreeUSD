@@ -4282,6 +4282,87 @@ impl Drop for ComposedStage {
     }
 }
 
+#[repr(C)]
+pub struct FreeusdStageEditor {
+    _private: [u8; 0],
+}
+
+extern "C" {
+    fn freeusd_stage_editor_open_utf8(root_path_utf8: *const c_char) -> *mut FreeusdStageEditor;
+    fn freeusd_stage_editor_create_new_utf8(root_path_utf8: *const c_char) -> *mut FreeusdStageEditor;
+    fn freeusd_stage_editor_apply_utf8(editor: *mut FreeusdStageEditor, words: *const *const c_char, count: usize) -> c_int;
+    fn freeusd_stage_editor_export_usda_utf8(editor: *mut FreeusdStageEditor, layer_identifier_utf8: *const c_char) -> *mut c_char;
+    fn freeusd_stage_editor_to_json_utf8(editor: *mut FreeusdStageEditor) -> *mut c_char;
+    fn freeusd_stage_editor_save(editor: *mut FreeusdStageEditor) -> c_int;
+    fn freeusd_stage_editor_free(editor: *mut FreeusdStageEditor);
+}
+
+/// Writes opinions into a stage's layers with OpenUSD's authoring rules (docs/authoring.md).
+pub struct StageEditor {
+    ptr: *mut FreeusdStageEditor,
+}
+
+impl StageEditor {
+    /// Open a root layer for editing.
+    pub fn open(path: &str) -> Result<Self, String> {
+        let c = CString::new(path).map_err(|e| e.to_string())?;
+        let ptr = unsafe { freeusd_stage_editor_open_utf8(c.as_ptr()) };
+        if ptr.is_null() {
+            return Err(last_error_message().to_string());
+        }
+        Ok(Self { ptr })
+    }
+
+    /// Start a new, empty root layer that `save` writes to `path`.
+    pub fn create_new(path: &str) -> Result<Self, String> {
+        let c = CString::new(path).map_err(|e| e.to_string())?;
+        let ptr = unsafe { freeusd_stage_editor_create_new_utf8(c.as_ptr()) };
+        if ptr.is_null() {
+            return Err(last_error_message().to_string());
+        }
+        Ok(Self { ptr })
+    }
+
+    /// Run one edit command, e.g. `apply(&["define", "/World", "Xform"])`.
+    pub fn apply(&mut self, words: &[&str]) -> Result<(), String> {
+        let owned: Vec<CString> = words
+            .iter()
+            .map(|w| CString::new(*w))
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?;
+        let ptrs: Vec<*const c_char> = owned.iter().map(|c| c.as_ptr()).collect();
+        if unsafe { freeusd_stage_editor_apply_utf8(self.ptr, ptrs.as_ptr(), ptrs.len()) } != 0 {
+            return Err(last_error_message().to_string());
+        }
+        Ok(())
+    }
+
+    /// A layer of the root layer stack as USDA text ("" for the root layer).
+    pub fn export_usda(&mut self, layer: &str) -> Option<String> {
+        let c = CString::new(layer).ok()?;
+        take_c_string(unsafe { freeusd_stage_editor_export_usda_utf8(self.ptr, c.as_ptr()) })
+    }
+
+    /// Snapshot of the edited stage (same format as `ComposedStage::to_json`).
+    pub fn to_json(&mut self) -> Option<String> {
+        take_c_string(unsafe { freeusd_stage_editor_to_json_utf8(self.ptr) })
+    }
+
+    /// Write every edited layer to its file.
+    pub fn save(&mut self) -> Result<(), String> {
+        if unsafe { freeusd_stage_editor_save(self.ptr) } != 0 {
+            return Err(last_error_message().to_string());
+        }
+        Ok(())
+    }
+}
+
+impl Drop for StageEditor {
+    fn drop(&mut self) {
+        unsafe { freeusd_stage_editor_free(self.ptr) };
+    }
+}
+
 /// OpenUSD version the embedded schema data comes from (e.g. "26.11").
 pub fn schema_registry_version() -> String {
     unsafe { CStr::from_ptr(freeusd_schema_registry_version()) }
@@ -4414,6 +4495,24 @@ mod tests {
             Some("\"chair_high.usdc\"")
         );
         assert_eq!(stage.value_at_time_json("/P.c", 0.0).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn stage_editor() {
+        let dir = std::env::temp_dir().join(format!("freeusd_rust_edit_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let root = dir.join("root.usda");
+        let mut ed = StageEditor::create_new(root.to_str().unwrap()).expect("new");
+        ed.apply(&["define", "/World/Box", "Cube"]).unwrap();
+        ed.apply(&["set", "/World/Box.size", "2"]).unwrap();
+        assert!(ed.apply(&["arc", "/World", "references", "</A>", "9"]).is_err());
+        let text = ed.export_usda("").unwrap();
+        assert!(text.contains("def Cube \"Box\"") && text.contains("double size = 2"), "{}", text);
+        assert!(ed.to_json().unwrap().contains("\"/World/Box\""));
+        ed.save().unwrap();
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert!(stage.to_json().unwrap().contains("\"/World/Box\""));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

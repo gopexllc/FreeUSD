@@ -53,6 +53,7 @@
 #include "freeusd/usdUtils/engineScene.hpp"
 #include "freeusd/usdVol/openVdbAsset.hpp"
 #include "freeusd/compose/collection.hpp"
+#include "freeusd/compose/edit.hpp"
 #include "freeusd/compose/json.hpp"
 #include "freeusd/compose/schemaRegistry.hpp"
 #include "freeusd/compose/stage.hpp"
@@ -185,6 +186,10 @@ struct FreeusdStage {
 
 struct FreeusdComposedStage {
   std::unique_ptr<freeusd::compose::ComposedStage> inner;
+};
+
+struct FreeusdStageEditor {
+  std::unique_ptr<freeusd::compose::StageEditor> inner;
 };
 
 namespace {
@@ -5352,3 +5357,115 @@ char* freeusd_composed_stage_evaluated_value_at_time_json_utf8(const FreeusdComp
 
 }  // extern "C"
 
+namespace {
+FreeusdStageEditor* WrapEditor(std::unique_ptr<freeusd::compose::StageEditor> ed, const std::string& err) {
+  if (!ed) {
+    set_error(err.empty() ? "cannot open stage" : err);
+    return nullptr;
+  }
+  clear_error();
+  auto* out = new FreeusdStageEditor;
+  out->inner = std::move(ed);
+  return out;
+}
+}  // namespace
+
+FreeusdStageEditor* freeusd_stage_editor_open_utf8(const char* root_path_utf8) {
+  if (!root_path_utf8) {
+    set_error("freeusd_stage_editor_open_utf8: null path");
+    return nullptr;
+  }
+  try {
+    std::string err;
+    auto ed = freeusd::compose::StageEditor::Open(root_path_utf8, &err);
+    return WrapEditor(std::move(ed), err);
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+FreeusdStageEditor* freeusd_stage_editor_create_new_utf8(const char* root_path_utf8) {
+  if (!root_path_utf8) {
+    set_error("freeusd_stage_editor_create_new_utf8: null path");
+    return nullptr;
+  }
+  try {
+    std::string err;
+    auto ed = freeusd::compose::StageEditor::CreateNew(root_path_utf8, &err);
+    return WrapEditor(std::move(ed), err);
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+int freeusd_stage_editor_apply_utf8(FreeusdStageEditor* editor, const char* const* words, size_t count) {
+  if (!editor || !editor->inner || (!words && count)) {
+    set_error("freeusd_stage_editor_apply_utf8: null argument");
+    return FREEUSD_ERR_INVALID_ARGUMENT;
+  }
+  try {
+    std::vector<std::string> cmd;
+    for (size_t i = 0; i < count; ++i) cmd.emplace_back(words[i] ? words[i] : "");
+    std::string err;
+    if (!editor->inner->Apply(cmd, &err)) {
+      set_error(err);
+      return FREEUSD_ERR_INVALID_ARGUMENT;
+    }
+    clear_error();
+    return FREEUSD_OK;
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return FREEUSD_ERR_INTERNAL;
+  }
+}
+
+char* freeusd_stage_editor_export_usda_utf8(FreeusdStageEditor* editor, const char* layer_identifier_utf8) {
+  if (!editor || !editor->inner) {
+    set_error("freeusd_stage_editor_export_usda_utf8: null editor");
+    return nullptr;
+  }
+  try {
+    clear_error();
+    return dup_cstr(editor->inner->ExportUsda(layer_identifier_utf8 ? layer_identifier_utf8 : ""));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+char* freeusd_stage_editor_to_json_utf8(FreeusdStageEditor* editor) {
+  if (!editor || !editor->inner) {
+    set_error("freeusd_stage_editor_to_json_utf8: null editor");
+    return nullptr;
+  }
+  try {
+    clear_error();
+    return dup_cstr(freeusd::compose::ToJson(editor->inner->Stage()));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+int freeusd_stage_editor_save(FreeusdStageEditor* editor) {
+  if (!editor || !editor->inner) {
+    set_error("freeusd_stage_editor_save: null editor");
+    return FREEUSD_ERR_INVALID_ARGUMENT;
+  }
+  try {
+    std::string err;
+    if (!editor->inner->Save(&err)) {
+      set_error(err);
+      return FREEUSD_ERR_INTERNAL;
+    }
+    clear_error();
+    return FREEUSD_OK;
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return FREEUSD_ERR_INTERNAL;
+  }
+}
+
+void freeusd_stage_editor_free(FreeusdStageEditor* editor) { delete editor; }

@@ -2554,6 +2554,95 @@ func (s *ComposedStage) Close() {
 	}
 }
 
+// StageEditor writes opinions into a stage's layers with OpenUSD's authoring rules
+// (see docs/authoring.md).
+type StageEditor struct {
+	p *C.FreeusdStageEditor
+}
+
+// OpenStageEditor opens a root layer for editing.
+func OpenStageEditor(path string) (*StageEditor, error) {
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	p := C.freeusd_stage_editor_open_utf8(cs)
+	if p == nil {
+		return nil, lastError()
+	}
+	return &StageEditor{p: p}, nil
+}
+
+// NewStageEditor starts a new, empty root layer that Save writes to path.
+func NewStageEditor(path string) (*StageEditor, error) {
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	p := C.freeusd_stage_editor_create_new_utf8(cs)
+	if p == nil {
+		return nil, lastError()
+	}
+	return &StageEditor{p: p}, nil
+}
+
+// Apply runs one edit command, e.g. Apply("define", "/World", "Xform") or
+// Apply("set", "/World/Box.size", "2"). The commands are listed in docs/authoring.md.
+func (e *StageEditor) Apply(words ...string) error {
+	cw := make([]*C.char, len(words))
+	for i, w := range words {
+		cw[i] = C.CString(w)
+	}
+	defer func() {
+		for _, c := range cw {
+			C.free(unsafe.Pointer(c))
+		}
+	}()
+	arr := C.malloc(C.size_t(len(cw)+1) * C.size_t(unsafe.Sizeof(uintptr(0))))
+	defer C.free(arr)
+	slice := (*[1 << 20]*C.char)(arr)[: len(cw)+1 : len(cw)+1]
+	copy(slice, cw)
+	if C.freeusd_stage_editor_apply_utf8(e.p, (**C.char)(arr), C.size_t(len(cw))) != C.FREEUSD_OK {
+		return lastError()
+	}
+	return nil
+}
+
+// ExportUSDA returns a layer of the root layer stack as USDA text ("" for the root layer).
+func (e *StageEditor) ExportUSDA(layer string) (string, error) {
+	var cl *C.char
+	if layer != "" {
+		cl = C.CString(layer)
+		defer C.free(unsafe.Pointer(cl))
+	}
+	out, ok := takeCString(C.freeusd_stage_editor_export_usda_utf8(e.p, cl))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
+// JSON returns the snapshot of the edited stage (same format as ComposedStage.JSON).
+func (e *StageEditor) JSON() (string, error) {
+	out, ok := takeCString(C.freeusd_stage_editor_to_json_utf8(e.p))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
+// Save writes every edited layer to its file.
+func (e *StageEditor) Save() error {
+	if C.freeusd_stage_editor_save(e.p) != C.FREEUSD_OK {
+		return lastError()
+	}
+	return nil
+}
+
+// Close releases the editor.
+func (e *StageEditor) Close() {
+	if e != nil && e.p != nil {
+		C.freeusd_stage_editor_free(e.p)
+		e.p = nil
+	}
+}
+
 func takeCString(p *C.char) (string, bool) {
 	if p == nil {
 		return "", false
