@@ -57,6 +57,9 @@ def oracle_dump(root, load_payloads=True):
                 rec['rels'][n] = [str(t) for t in prop.GetTargets()]
                 continue
             a = prop
+            # Path expressions come back anchored and re-spelled; collection_openusd_conformance.py
+            # checks what they select instead.
+            if a.GetTypeName() == Sdf.ValueTypeNames.PathExpression: continue
             d = a.Get() if a.HasAuthoredValue() else None
             rec['attrs'][n] = {'default': val(a.Get(Usd.TimeCode.Default())) if a.HasAuthoredValue() else None,
                                'samples': list(a.GetTimeSamples()),

@@ -1,0 +1,6 @@
+#usda 1.0
+over "Model"
+{
+    double a.timeSamples = { 0: 100, 10: 200 }
+    double b.timeSamples = { 5: 7 }
+}

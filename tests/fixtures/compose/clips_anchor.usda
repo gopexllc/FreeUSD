@@ -1,0 +1,20 @@
+#usda 1.0
+def "W" (
+    clips = {
+        dictionary default = {
+            asset[] assetPaths = [@./clips_c0.usda@, @./clips_c1.usda@]
+            string primPath = "/Model"
+            double2[] active = [(0, 0), (10, 1)]
+            double2[] times = [(0, 0), (10, 10), (10, 0), (20, 10)]
+        }
+    }
+)
+{
+    double a
+    double b
+    double s.timeSamples = { 0: 60 }
+    def "Kid"
+    {
+        double k
+    }
+}

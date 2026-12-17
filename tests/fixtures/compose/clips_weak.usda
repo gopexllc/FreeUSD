@@ -1,0 +1,6 @@
+#usda 1.0
+over "W" {
+double a.timeSamples = { 0: -1, 100: -2 }
+double b = 3
+double w = 9
+}

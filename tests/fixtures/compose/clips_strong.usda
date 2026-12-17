@@ -1,0 +1,5 @@
+#usda 1.0
+over "W"
+{
+    double s.timeSamples = { 0: 50 }
+}
