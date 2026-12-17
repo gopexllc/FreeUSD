@@ -751,6 +751,12 @@ final class ComposedStage {
         return takeOwnedCString(freeusd_composed_stage_material_bindings_json_utf8(handle, purposes.toStringz));
     }
 
+    /// Points, normals, extent and (rigid skinning) transform of a skinned prim as JSON; null if not skinned.
+    string skinnedJson(string primPath, double time) {
+        auto p = freeusd_composed_stage_skinned_json_utf8(handle, primPath.toStringz, time);
+        return p is null ? null : takeOwnedCString(p);
+    }
+
     /// Skinned points of a prim at a time as JSON "[[x,y,z],...]"; null when not skinned.
     string skinnedPointsJson(string primPath, double time) {
         auto p = freeusd_composed_stage_skinned_points_json_utf8(handle, primPath.toStringz, time);
@@ -1092,6 +1098,8 @@ unittest {
     auto stage = ComposedStage.open("../../tests/fixtures/compose/skel.usda");
     assert(stage.skinnedPointsJson("/R/D", 2).startsWith("[[0,0,1],[0.91421356"));
     assert(stage.skinnedPointsJson("/R/Skel", 0) is null);
+    assert(stage.skinnedJson("/R/G/C", 2).canFind(`"transform":[`));
+    assert(stage.skinnedJson("/R/Skel", 0) is null);
     assert(stage.skelJson("0,2").canFind(`"/R/Skel"`));
 }
 

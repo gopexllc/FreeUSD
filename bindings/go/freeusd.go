@@ -2566,6 +2566,19 @@ func (s *ComposedStage) MaterialBindingsJSON(purposes string) (string, error) {
 	return out, nil
 }
 
+// SkinnedJSON returns everything skinned about a prim at a time as JSON: "points", "normals",
+// "extent" and, for rigid skinning, "transform" (keys that apply only). Errors when the prim is
+// not skinned.
+func (s *ComposedStage) SkinnedJSON(primPath string, time float64) (string, error) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	out, ok := takeCString(C.freeusd_composed_stage_skinned_json_utf8(s.p, cp, C.double(time)))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
 // SkinnedPointsJSON returns a skinned prim's points at a time after blend shapes and
 // skinning, in the prim's own space, as JSON ("[[x,y,z],...]").
 func (s *ComposedStage) SkinnedPointsJSON(primPath string, time float64) (string, error) {

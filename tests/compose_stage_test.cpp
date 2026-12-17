@@ -483,6 +483,21 @@ void TestSkel() {
   Check(fc::ComputeSkeletonPose(*stage, "/R/Skel", 2, &pose) && pose.skel.size() == 2 && std::fabs(pose.skel[1].m[13] - 2) < 1e-9,
         "skel: joint transforms in skeleton space");
   Check(!fc::ComputeSkinnedPoints(*stage, "/R/Skel", 0, &p), "skel: a skeleton is not skinned");
+  Check(fc::ComputeSkinnedNormals(*stage, "/R/G/N", 2, &p) && p.size() == 3 && near(p[0], 0, 0, 1) &&
+            near(p[2], -0.7071067812, 0.7071067812, 0),
+        "skel: faceVarying normals use their face vertex's influences");
+  std::array<double, 3> lo, hi;
+  Check(fc::ComputeSkinnedExtent(*stage, "/R/G/N", 2, &lo, &hi) && near(lo, -1, 0, 0) && near(hi, 0.5, 2, 0),
+        "skel: extent of the skinned points");
+  freeusd::gf::Matrix4d xf;
+  Check(fc::ComputeSkinnedTransform(*stage, "/R/G/C", 2, &xf) && std::fabs(xf.m[1] - 1) < 1e-9 && std::fabs(xf.m[12] - 2) < 1e-9 &&
+            std::fabs(xf.m[13] - 2) < 1e-9,
+        "skel: a cube is skinned rigidly through influences inherited from its parent");
+  Check(!fc::IsSkinningTarget(*stage, "/R/G/K/Under") && fc::IsSkinningTarget(*stage, "/R/G/K"),
+        "skel: nothing under a skinned prim is skinned on its own");
+  Check(fc::SkinnedPrimToJson(*stage, "/R/G/C", 2).find("\"transform\":[") != std::string::npos &&
+            fc::SkinnedPrimToJson(*stage, "/R/Skel", 0).empty(),
+        "skel: per-prim JSON");
 }
 
 int main() {

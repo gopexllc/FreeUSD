@@ -349,6 +349,8 @@ void freeusd_stage_editor_free(FreeusdStageEditor* editor);
 int freeusd_composed_stage_bound_material_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
     const(char)* purpose_utf8, char** out_material_utf8, char** out_binding_utf8);
 char* freeusd_composed_stage_material_bindings_json_utf8(const(FreeusdComposedStage)* stage, const(char)* purposes_utf8);
+char* freeusd_composed_stage_skinned_json_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
+    double time);
 char* freeusd_composed_stage_skinned_points_json_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
     double time);
 char* freeusd_composed_stage_skel_json_utf8(const(FreeusdComposedStage)* stage, const(char)* times_utf8);

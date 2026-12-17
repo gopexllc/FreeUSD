@@ -65,4 +65,44 @@ def SkelRoot "R" (prepend apiSchemas = ["SkelBindingAPI"])
             uniform int[] pointIndices = [0]
         }
     }
+    def Xform "G" (prepend apiSchemas = ["SkelBindingAPI"])
+    {
+        int[] primvars:skel:jointIndices = [1] (
+            interpolation = "constant"
+            elementSize = 1
+        )
+        float[] primvars:skel:jointWeights = [1] (
+            interpolation = "constant"
+            elementSize = 1
+        )
+        def Cube "C"
+        {
+            double size = 1
+        }
+        def Mesh "N" (prepend apiSchemas = ["SkelBindingAPI"])
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [2, 0, 1]
+            point3f[] points = [(0, 0, 0), (1, 1, 0), (0, 2, 0)]
+            normal3f[] normals = [(0, 0, 1), (1, 0, 0), (0, 1, 0)] (interpolation = "faceVarying")
+            int[] primvars:skel:jointIndices = [0, 1, 1, 0, 1, 1] (
+                interpolation = "vertex"
+                elementSize = 2
+            )
+            float[] primvars:skel:jointWeights = [1, 0, 0.5, 0.5, 0, 1] (
+                interpolation = "vertex"
+                elementSize = 2
+            )
+        }
+        def Mesh "K"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+            def Mesh "Under"
+            {
+                point3f[] points = [(0, 0, 0)]
+            }
+        }
+    }
 }

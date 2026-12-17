@@ -315,6 +315,12 @@ func TestSkel(t *testing.T) {
 	if err != nil || !strings.HasPrefix(p, "[[0,0,1],[0.91421356") {
 		t.Fatalf("skinned: %q %v", p, err)
 	}
+	if j, err := s.SkinnedJSON("/R/G/C", 2); err != nil || !strings.Contains(j, `"transform":[`) {
+		t.Fatalf("SkinnedJSON: %q %v", j, err)
+	}
+	if _, err := s.SkinnedJSON("/R/Skel", 0); err == nil {
+		t.Fatal("SkinnedJSON: a skeleton is not skinned")
+	}
 	if _, err := s.SkinnedPointsJSON("/R/Skel", 0); err == nil {
 		t.Fatal("skeleton reported as skinned")
 	}
