@@ -44,7 +44,11 @@ void scan_version(const Value& v, CrateVersion* out) {
     case ValueType::TimeCode: raise(out, 9); break;
     case ValueType::PathExpression: raise(out, 10); break;
     case ValueType::Relocates: raise(out, 11); break;
-    case ValueType::Splines: raise(out, 12); break;
+    case ValueType::Splines: {
+      const int sv = v.bytes.empty() ? 1 : (v.bytes[0] & 0x0F);
+      raise(out, sv >= 3 ? 15 : sv == 2 ? 13 : 12);
+      break;
+    }
     default: break;
   }
   scan_dict(v.dictionary.get(), out);

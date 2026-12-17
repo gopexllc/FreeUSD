@@ -22,6 +22,18 @@ def evaluate_variable_expression(expression: str, variables_usda: str = "") -> d
     return json.loads(_compose.evaluate_variable_expression_json(expression, variables_usda))
 
 
+def evaluate_spline(type_name: str, spline_usda: str, times) -> dict:
+    """Parse spline text (the ``{ ... }`` after ``.spline =``) and evaluate it at ``times``.
+
+    ``type_name`` is the attribute type: double, float, half or timecode. Returns the parsed
+    spline (curveType, extrapolation, innerLoop, knots) and "values" (None where the spline
+    has no value).
+    """
+    import json
+
+    return json.loads(_compose.evaluate_spline_json(type_name, spline_usda, [float(t) for t in times]))
+
+
 def schema_registry() -> dict:
     """The OpenUSD v26.11 schema registry (typed and API schemas with their properties)."""
     import json
@@ -32,6 +44,7 @@ __all__ = [
     "ComposedStage",
     "SCHEMA_REGISTRY_VERSION",
     "convert_layer_file",
+    "evaluate_spline",
     "evaluate_variable_expression",
     "schema_registry",
 ]

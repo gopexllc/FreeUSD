@@ -7,7 +7,7 @@ This is the long-running plan for taking FreeUSD from today's validated subset t
 | Layer | Normative reference | Why |
 | --- | --- | --- |
 | Formats, data model, composition, value resolution | **AOUSD Core Specification 1.0** (December 2025) | Published specification covering grammar and data types, the document data model, the composition algorithm, stage population and value resolution, the USDA / USDC / USDZ file formats, and a compliance framework. It is an allowed input under [clean-room-policy.md](clean-room-policy.md). |
-| Items deferred from Core Spec 1.0 (animation splines, variable and path expressions) | **AOUSD Core Specification 1.1**, when published | Tracked as `planned` until the spec text exists. |
+| Items the Core Specification describes only loosely or not at all (variable expressions, spline details such as tangent algorithms) | **AOUSD Core Specification 1.1**, when published; until then OpenUSD v26.11 behavior, observed as a black box | Each such item documents where it follows OpenUSD. |
 | Schema domains (`usdGeom`, `usdShade`, `usdLux`, `usdSkel`, `usdPhysics`, `usdVol`, `usdRender`, `usdMedia`, `usdProc`, `usdUI`, `usdSemantics`, and others) | Published schema definitions and documentation for **OpenUSD v26.11** | Core Spec 1.0 does not define schemas. Schema surfaces follow the published `generatedSchema.usda` inputs already allowed by policy. |
 
 Bump the OpenUSD schema reference deliberately (one PR that updates this table, regenerates tokens, and records any new gaps), not implicitly.
@@ -42,12 +42,12 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | --- | --- | --- |
 | Data types | Full scalar / vector / matrix / quaternion / half / array value set per the spec's data type tables | partial |
 | Data types | Dictionaries, list ops of every element type, `timecode`, `opaque`, `pathExpression` | missing |
-| USDA | Full grammar import into the layer document model (all metadata, list ops, references with parameters, variants, relocates, reorder statements, relative paths) and export back, lossless with USDC | implemented (see [usda-import.md](usda-import.md)); spline bodies parsed but not stored |
+| USDA | Full grammar import into the layer document model (all metadata, list ops, references with parameters, variants, relocates, reorder statements, relative paths) and export back, lossless with USDC | implemented (see [usda-import.md](usda-import.md)), including splines ([splines.md](splines.md)) |
 | USDA | `sdf::Layer` / `usd::Stage` load through the new importer instead of the legacy subset parser | missing |
 | USDA | Legacy subset parser gaps (reference parameters, variant-path targets, `quath` tuples, prims nested in variants) | resolved by the importer; closes when `sdf::Layer` switches to it |
 | USDC | Bootstrap and TOC as specified (version handling, section table) | implemented |
 | USDC | Spec-conformant `TOKENS` / `STRINGS` / `FIELDS` / `FIELDSETS` / `PATHS` / `SPECS` encodings, including integer and LZ4 compression | implemented |
-| USDC | Value representation: inlined values, arrays, compressed arrays, dictionaries, list ops, time samples | implemented (splines kept as raw bytes) |
+| USDC | Value representation: inlined values, arrays, compressed arrays, dictionaries, list ops, time samples | implemented, including spline blobs (see [splines.md](splines.md)) |
 | USDC | Crate writer with byte-stable output | implemented |
 | USDC | Open `.usdc` through `sdf::Layer` / `usd::Stage` | implemented |
 | USDC | USDA to USDC and back, lossless (`freeusd_usdcdump --from-usda` / `--usda`), checked against OpenUSD on 40 fixtures | implemented |
@@ -60,11 +60,11 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | Composition | Relocates per spec, including ancestral arcs | partial |
 | Composition | Instancing (instanceable prims, prototypes) | implemented in `freeusd::compose`: 56 of 60 random instancing scenes match OpenUSD; instance proxies resolve through prototypes |
 | Composition | Value clips | implemented in `freeusd::compose` (see [value-clips.md](value-clips.md)): 200 of 200 random scenes match OpenUSD; manifests and interpolateMissingClipValues not yet |
-| Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | partial: all but splines in `freeusd::compose` |
+| Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | implemented in `freeusd::compose`, including splines |
 | Stage | Load / unload payloads, population masks, edit targets that write | partial |
 | Stage | Collections and path expressions | implemented in `freeusd::compose` (see [collections.md](collections.md)): 191 of 200 random scenes match OpenUSD, all prim membership matches |
 | Spec 1.1 | Variable expressions in asset paths, sublayers, references, payloads, variant selections | implemented (see [variable-expressions.md](variable-expressions.md)) |
-| Spec 1.1 | Animation splines | planned |
+| Spec 1.1 | Animation splines | implemented (see [splines.md](splines.md)): values, text and crate match OpenUSD on 300 of 300 random layers; inner loops follow the spec |
 | Compliance | Run the spec's compliance framework against FreeUSD and publish the score | missing |
 
 ### Track 3: Schemas

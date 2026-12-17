@@ -4,6 +4,7 @@
 // files, never from another implementation's source).
 
 #include "freeusd/usdc/usdaImport.hpp"
+#include "freeusd/usdc/spline.hpp"
 
 #include <algorithm>
 #include <cerrno>
@@ -1712,8 +1713,9 @@ class Parser {
       if (!TimeSampleMap(path, t, is_array, opaque)) return false;
     } else if (suffix == "spline") {
       if (!has_value) return Fail("expected '=' after .spline");
-      if (!SkipBraces()) return false;
-      if (warnings_) warnings_->push_back(path + ": spline values are parsed but not stored yet");
+      Value v;
+      if (!SplineBody(type_name, is_array, &v)) return false;
+      SetField(&doc_->specs[index_[path]], "spline", std::move(v));
     } else if (has_value) {
       Ws();
       Value v;
@@ -1772,6 +1774,170 @@ class Parser {
     v.type = ValueType::TimeSamples;
     v.time_samples = std::move(ts);
     SetField(&doc_->specs[index_[path]], "timeSamples", std::move(v));
+    return true;
+  }
+
+  // ---- splines (16.2.13) ----
+
+  bool SplineNumber(double* out) {
+    std::string text;
+    if (!NumberText(&text)) return false;
+    *out = std::strtod(text.c_str(), nullptr);
+    return true;
+  }
+
+  // "(slope)", "(width, slope)" or either followed by ", <algorithm>".
+  bool SplineTangent(double* width, double* slope, SplineTangentAlgorithm* algo) {
+    if (!Expect('(')) return false;
+    std::vector<double> nums;
+    *algo = SplineTangentAlgorithm::None;
+    for (;;) {
+      Ws();
+      const std::string w = PeekWord();
+      if (!w.empty() && w != "inf" && w != "nan") {
+        if (w == "autoEase") *algo = SplineTangentAlgorithm::AutoEase;
+        else if (w == "custom") *algo = SplineTangentAlgorithm::Custom;
+        else return Fail("unknown tangent algorithm '" + w + "'");
+        p_ += w.size();
+        break;
+      }
+      double d = 0;
+      if (!SplineNumber(&d)) return false;
+      nums.push_back(d);
+      if (!Eat(',')) break;
+    }
+    if (!Expect(')')) return false;
+    if (nums.size() == 1) {
+      *width = 0;
+      *slope = nums[0];
+    } else if (nums.size() == 2) {
+      *width = nums[0];
+      *slope = nums[1];
+    } else {
+      return Fail("a spline tangent has one or two numbers");
+    }
+    return true;
+  }
+
+  bool SplineExtrapolation(SplineExtrap* mode, double* slope) {
+    Ws();
+    const std::string w = PeekWord();
+    p_ += w.size();
+    if (w == "none") *mode = SplineExtrap::ValueBlock;
+    else if (w == "held") *mode = SplineExtrap::Held;
+    else if (w == "linear") *mode = SplineExtrap::Linear;
+    else if (w == "sloped") {
+      *mode = SplineExtrap::Sloped;
+      if (!Expect('(') || !SplineNumber(slope) || !Expect(')')) return false;
+    } else if (w == "loop") {
+      Ws();
+      const std::string l = PeekWord();
+      p_ += l.size();
+      if (l == "repeat") *mode = SplineExtrap::LoopRepeat;
+      else if (l == "reset") *mode = SplineExtrap::LoopReset;
+      else if (l == "oscillate") *mode = SplineExtrap::LoopOscillate;
+      else return Fail("expected repeat, reset or oscillate after 'loop'");
+    } else {
+      return Fail("unknown spline extrapolation '" + w + "'");
+    }
+    return true;
+  }
+
+  bool SplineBody(const std::string& type_name, bool is_array, Value* out) {
+    Spline s;
+    if (is_array || !SplineValueTypeFor(type_name, &s.value_type, &s.time_valued))
+      return Fail("splines need a double, float, half or timecode attribute");
+    if (!Expect('{')) return false;
+    for (;;) {
+      Ws();
+      if (Eat('}')) break;
+      if (AtEnd()) return Fail("unterminated spline");
+      const std::string w = PeekWord();
+      if (w == "bezier" || w == "hermite") {
+        p_ += w.size();
+        s.hermite = w == "hermite";
+      } else if (w == "pre" || w == "post") {
+        p_ += w.size();
+        if (!Expect(':')) return false;
+        if (w == "pre" ? !SplineExtrapolation(&s.pre_extrap, &s.pre_slope)
+                       : !SplineExtrapolation(&s.post_extrap, &s.post_slope))
+          return false;
+      } else if (w == "loop") {
+        p_ += w.size();
+        double n[5];
+        if (!Expect(':') || !Expect('(')) return false;
+        for (int i = 0; i < 5; ++i) {
+          if (i && !Expect(',')) return false;
+          if (!SplineNumber(&n[i])) return false;
+        }
+        if (!Expect(')')) return false;
+        s.has_inner_loop = true;
+        s.loop_start = n[0];
+        s.loop_end = n[1];
+        s.num_pre_loops = static_cast<std::int32_t>(n[2]);
+        s.num_post_loops = static_cast<std::int32_t>(n[3]);
+        s.loop_value_offset = n[4];
+      } else {
+        SplineKnot k;
+        double v = 0;
+        if (!SplineNumber(&k.time) || !Expect(':') || !SplineNumber(&v)) return false;
+        k.value = v;
+        if (Eat('&')) {
+          k.dual_valued = true;
+          k.pre_value = v;
+          if (!SplineNumber(&k.value)) return false;
+        }
+        while (Eat(';')) {
+          Ws();
+          if (Peek() == '{') {
+            auto d = std::make_shared<Dictionary>();
+            if (!DictionaryBody(d.get())) return false;
+            k.custom_data = d->keys.empty() ? nullptr : d;
+            continue;
+          }
+          const std::string pw = PeekWord();
+          p_ += pw.size();
+          // OpenUSD keeps custom data only when no tangent item follows it.
+          k.custom_data = nullptr;
+          if (pw == "pre") {
+            if (!SplineTangent(&k.pre_width, &k.pre_slope, &k.pre_algorithm)) return false;
+          } else if (pw == "post") {
+            Ws();
+            const std::string m = PeekWord();
+            p_ += m.size();
+            if (m == "none") k.next_interp = SplineInterp::ValueBlock;
+            else if (m == "held") k.next_interp = SplineInterp::Held;
+            else if (m == "linear") k.next_interp = SplineInterp::Linear;
+            else if (m == "curve") k.next_interp = SplineInterp::Curve;
+            else return Fail("unknown spline interpolation '" + m + "'");
+            Ws();
+            if (Peek() == '(' && !SplineTangent(&k.post_width, &k.post_slope, &k.post_algorithm)) return false;
+          } else {
+            return Fail("expected pre, post or a dictionary in a spline knot");
+          }
+        }
+        // The first knot authored at a time wins.
+        const bool dup = std::any_of(s.knots.begin(), s.knots.end(), [&](const SplineKnot& o) { return o.time == k.time; });
+        if (!dup) s.knots.push_back(std::move(k));
+      }
+      if (Eat(',')) continue;
+      Ws();
+      if (Peek() != '}') return Fail("expected ',' or '}' in spline");
+    }
+    std::stable_sort(s.knots.begin(), s.knots.end(), [](const SplineKnot& a, const SplineKnot& b) { return a.time < b.time; });
+    if (s.value_type != SplineValueType::Double) {
+      auto round = [&](double* v) {
+        *v = s.value_type == SplineValueType::Float ? static_cast<double>(static_cast<float>(*v)) : RoundToHalf(*v);
+      };
+      for (auto& k : s.knots) {
+        round(&k.value);
+        round(&k.pre_value);
+        round(&k.pre_slope);
+        round(&k.post_slope);
+      }
+    }
+    UpdateSplineTangents(&s);
+    *out = EncodeSpline(s);
     return true;
   }
 

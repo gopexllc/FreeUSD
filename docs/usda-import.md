@@ -48,5 +48,5 @@ OpenUSD and the importer reject.
 
 ## Not yet done
 
-- Spline bodies (`.spline = {...}`) are parsed and skipped with a warning.
+- Spline bodies (`.spline = {...}`) are parsed into spline values (see [splines.md](splines.md)).
 - `sdf::Layer` and `usd::Stage` still load text through the older subset parser.

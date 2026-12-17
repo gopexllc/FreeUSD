@@ -104,5 +104,6 @@ Follows OpenUSD's observable behavior (the spec leaves instancing to the runtime
   the other two are instances nested two prototypes deep.
 - Collections and path expressions: see [collections.md](collections.md).
 - Value clips: see [value-clips.md](value-clips.md).
-- Not yet: splines, population masks; routing the rest of
+- Splines: see [splines.md](splines.md).
+- Not yet: population masks; routing the rest of
   `usd::Stage` (prim listing, metadata, edits) and the schema helpers through the engine.

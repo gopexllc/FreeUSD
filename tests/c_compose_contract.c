@@ -192,6 +192,27 @@ int main(void) {
     freeusd_layer_free(layer);
   }
 
+  /* Splines (values checked against OpenUSD). */
+  {
+    const double times[] = {5, -1};
+    char* r = freeusd_spline_evaluate_json_utf8("double", "{ 0: 0; post linear, 10: 10 }", times, 2);
+    if (!r || strcmp(r, "{\"curveType\":\"bezier\",\"preExtrapolation\":\"held\",\"preSlope\":0,\"postExtrapolation\":\"held\",\"postSlope\":0,\"innerLoop\":null,\"knots\":[{\"time\":0,\"value\":0,\"preValue\":null,\"interpolation\":\"linear\",\"preWidth\":0,\"preSlope\":0,\"postWidth\":0,\"postSlope\":0,\"preAlgorithm\":\"none\",\"postAlgorithm\":\"none\"},{\"time\":10,\"value\":10,\"preValue\":null,\"interpolation\":\"held\",\"preWidth\":0,\"preSlope\":0,\"postWidth\":0,\"postSlope\":0,\"preAlgorithm\":\"none\",\"postAlgorithm\":\"none\"}],\"values\":[5,0]}") != 0) {
+      fprintf(stderr, "FAIL spline json: %s\n", r ? r : "(null)");
+      g_fail = 1;
+    }
+    freeusd_string_free(r);
+    FreeusdComposedStage* ss = freeusd_composed_stage_open_utf8(FREEUSD_TEST_FIXTURES_DIR "/compose/splines.usda", 1);
+    char* a = ss ? freeusd_composed_stage_value_at_time_json_utf8(ss, "/P.a", 1.0) : NULL;
+    char* o = ss ? freeusd_composed_stage_value_at_time_json_utf8(ss, "/P.r", -1.0) : NULL;
+    if (!a || strcmp(a, "0.5") != 0 || !o || strcmp(o, "2") != 0) {
+      fprintf(stderr, "FAIL spline stage: %s %s\n", a ? a : "(null)", o ? o : "(null)");
+      g_fail = 1;
+    }
+    freeusd_string_free(a);
+    freeusd_string_free(o);
+    if (ss) freeusd_composed_stage_free(ss);
+  }
+
   /* Variable expressions. */
   {
     char* r = freeusd_evaluate_variable_expression_json_utf8("`\"${A}/f\"`", "{ string A = \"x\" }");

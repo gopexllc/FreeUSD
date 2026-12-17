@@ -8,6 +8,7 @@
 #include <optional>
 #include <sstream>
 
+#include "freeusd/usdc/spline.hpp"
 #include "freeusd/ar/defaultResolver.hpp"
 #include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/compose/collection.hpp"
@@ -399,6 +400,12 @@ PYBIND11_MODULE(_native, m) {
         "evaluate_variable_expression_json",
         [](const std::string& expr, const std::string& vars) { return fc::EvaluateVariableExpressionJson(expr, vars); },
         py::arg("expression"), py::arg("variables_usda") = std::string());
+    compose.def(
+        "evaluate_spline_json",
+        [](const std::string& type_name, const std::string& text, const std::vector<double>& times) {
+          return freeusd::usdc::EvaluateSplineJson(type_name, text, times);
+        },
+        py::arg("type_name"), py::arg("spline_usda"), py::arg("times"));
     py::class_<fc::ComposedStage>(compose, "ComposedStage")
         .def_static(
             "open",

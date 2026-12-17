@@ -31,8 +31,7 @@ struct UsdaImportOptions {
 };
 
 /// Parse USDA \p text into \p out (replacing its contents). Returns false with \p err set on
-/// a syntax or type error. Constructs that are parsed but not represented (spline bodies)
-/// are listed in \p warnings when it is non-null.
+/// a syntax or type error. Non-fatal notes are added to \p warnings when it is non-null.
 FREEUSD_API bool ImportUsda(std::string_view text, CrateDocument* out, UsdaImportError* err = nullptr,
                             std::vector<std::string>* warnings = nullptr, const UsdaImportOptions& options = {});
 

@@ -11,6 +11,8 @@
 #include <string>
 #include <vector>
 
+#include "freeusd/usdc/spline.hpp"
+#include "freeusd/usdc/usdaImport.hpp"
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/compose/stage.hpp"
 #include "freeusd/compose/variableExpression.hpp"
@@ -287,6 +289,58 @@ void TestVariableExpressions() {
   Check(!v.strings.empty() && v.strings[0] == "textures/chair.png", "expr: asset value in root stack");
 }
 
+void TestSplines() {
+  namespace u = freeusd::usdc;
+  // Values checked against OpenUSD v26.11 (scripts/spline_openusd_conformance.py).
+  auto stage = Open("splines.usda");
+  if (!stage) return;
+  const double times[] = {-1, 0, 1, 2, 3, 4, 5, 6, 7};
+  const std::pair<const char*, std::vector<double>> want[] = {
+      {"/P.a", {-6, 1, 0.5, 3, 14, 25, 36, 47, 58}},   // bezier, linear extrapolation
+      {"/P.h", {-6, 1, 1, 3, 14, 25, 36, 47, 58}},     // hermite
+      {"/P.d2", {0, 1, 2, 4, 4, 4, 4, 4, 4}},          // dual-valued knots
+      {"/P.one2", {-2, 1, 4, 7, 10, 13, 16, 19, 22}},  // sloped extrapolation
+      {"/P.r", {2, 0, 2, 3, 0, 2, 3, 0, 2}},           // loop reset / oscillate
+  };
+  for (const auto& [path, values] : want) {
+    for (std::size_t i = 0; i < values.size(); ++i) {
+      Value v;
+      const bool has = stage->ResolveAtTime(path, times[i], &v);
+      Check(has && !v.reals.empty() && std::fabs(v.reals[0] - values[i]) < 1e-9,
+            std::string("spline ") + path + " at " + std::to_string(times[i]));
+    }
+  }
+  Check(stage->ResolveTimeSamples("/P.a").empty(), "spline: no time samples");
+  Value dflt;
+  Check(!stage->ResolveDefault("/P.a", &dflt), "spline: no default value");
+
+  // Crate blob round trip and USDA text.
+  u::CrateDocument doc;
+  Check(u::ImportUsda("#usda 1.0\ndef \"P\" {\n    float s.spline = {\n        hermite,\n        pre: sloped(0.5),\n"
+                      "        post: loop repeat,\n        0: 1; post curve (2),\n        4: 2 & 5; { int n = 1 },\n"
+                      "    }\n}\n",
+                      &doc),
+        "spline: import");
+  const u::Spec* spec = doc.FindSpec("/P.s");
+  const Value* blob = spec ? spec->FindField("spline") : nullptr;
+  u::Spline s;
+  Check(blob && u::DecodeSpline(*blob, &s), "spline: decode");
+  Check(s.hermite && s.value_type == u::SplineValueType::Float && s.knots.size() == 2 && s.knots[1].dual_valued &&
+            s.knots[1].custom_data && s.post_extrap == u::SplineExtrap::LoopRepeat,
+        "spline: decoded fields");
+  const Value again = u::EncodeSpline(s);
+  Check(blob && again.bytes == blob->bytes, "spline: encode is stable");
+  const std::string text = u::FormatSplineText(s, 1);
+  Check(text.find("0: 1; pre (0); post curve (2),") != std::string::npos &&
+            text.find("4: 2 & 5; pre (0); post held; { int n = 1 },") != std::string::npos,
+        "spline: text " + text);
+  double out = 0;
+  Check(u::EvaluateSpline(s, 8, &out) && std::fabs(out - 9) < 1e-6, "spline: repeat loop");
+  Check(u::EvaluateSplineJson("double", "{ 0: 0; post linear, 10: 10 }", {5, -1}).find("\"values\":[5,0]") !=
+            std::string::npos,
+        "spline: json");
+}
+
 int main() {
   TestArcs();
   TestRelocate();
@@ -297,6 +351,7 @@ int main() {
   TestCollections();
   TestValueClips();
   TestVariableExpressions();
+  TestSplines();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

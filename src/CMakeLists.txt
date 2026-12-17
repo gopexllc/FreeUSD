@@ -43,7 +43,7 @@ add_library(freeusd::sdf ALIAS freeusd_sdf)
 target_include_directories(freeusd_sdf PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_sdf PUBLIC freeusd_tf freeusd_vt freeusd_build_settings)
 
-add_library(freeusd_usdc STATIC usdc/compression.cpp usdc/value.cpp usdc/reader.cpp usdc/writer.cpp usdc/usdaExport.cpp usdc/usdaImport.cpp)
+add_library(freeusd_usdc STATIC usdc/compression.cpp usdc/value.cpp usdc/reader.cpp usdc/writer.cpp usdc/usdaExport.cpp usdc/usdaImport.cpp usdc/spline.cpp)
 add_library(freeusd::usdc ALIAS freeusd_usdc)
 target_include_directories(freeusd_usdc PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_usdc PUBLIC freeusd_build_settings)

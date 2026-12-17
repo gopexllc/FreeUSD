@@ -1,3 +1,4 @@
+#include "freeusd/usdc/spline.hpp"
 #include "freeusd/c/freeusd.h"
 
 #include <algorithm>
@@ -5216,6 +5217,17 @@ char* freeusd_evaluate_variable_expression_json_utf8(const char* expression_utf8
   clear_error();
   return dup_cstr(freeusd::compose::EvaluateVariableExpressionJson(expression_utf8,
                                                                    variables_usda_utf8 ? variables_usda_utf8 : ""));
+}
+
+char* freeusd_spline_evaluate_json_utf8(const char* type_name_utf8, const char* spline_usda_utf8, const double* times,
+                                        size_t count) {
+  if (!type_name_utf8 || !spline_usda_utf8 || (count && !times)) {
+    set_error("freeusd_spline_evaluate_json_utf8: null argument");
+    return nullptr;
+  }
+  clear_error();
+  return dup_cstr(freeusd::usdc::EvaluateSplineJson(type_name_utf8, spline_usda_utf8,
+                                                    std::vector<double>(times, times + count)));
 }
 
 char* freeusd_composed_stage_evaluated_value_at_time_json_utf8(const FreeusdComposedStage* stage,

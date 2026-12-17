@@ -5,11 +5,11 @@
 ## What Is Supported
 
 - Reading crate versions 0.7.0 through 0.12.0.
-- Writing the lowest version that can hold the document: 0.8.0, raised to 0.9.0 for `timecode`, 0.10.0 for `pathExpression`, 0.11.0 for relocates, and 0.12.0 for splines.
+- Writing the lowest version that can hold the document: 0.8.0, raised to 0.9.0 for `timecode`, 0.10.0 for `pathExpression`, 0.11.0 for relocates, 0.12.0 for splines, 0.13.0 for splines with tangent algorithms and 0.15.0 for `timecode` splines. Files up to 0.15.0 are read.
 - All sections: `TOKENS`, `STRINGS`, `FIELDS`, `FIELDSETS`, `PATHS`, `SPECS`.
 - LZ4 block compression and the crate integer compression scheme, both written from public descriptions.
 - Every value type in the specification's type table, including inlined values, compressed integer arrays, integral and lookup-table floating point arrays, dictionaries, all list op types, references and payloads, time samples, value blocks, unregistered values, relocates and path expressions.
-- Splines are kept as their raw byte blob plus per-time custom data; knot-level decoding is tracked as a Core Spec 1.1 item.
+- Splines are kept as their byte blob plus per-time custom data and decoded into knots by `freeusd::usdc::DecodeSpline` (see [splines.md](splines.md)).
 
 ## Public API
 
@@ -58,5 +58,4 @@ The specification text leaves some details open, and in a few places files writt
 - Writing `sdf::Layer` / `usd::Stage` content to `.usdc` (the writer takes a `CrateDocument`; a layer-to-document bridge is next).
 - A direct crate-to-layer path without the USDA text step, for large scenes.
 - C ABI and language bindings for `freeusd::usdc`.
-- Spline knot decoding and encoding.
 - Big-endian hosts (the reader assumes a little-endian host, like all common targets today).

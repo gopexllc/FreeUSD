@@ -1,0 +1,50 @@
+#usda 1.0
+# Splines whose values are checked in compose_stage_test.cpp and the language bindings.
+def "P"
+{
+    double a.spline = {
+        pre: linear, post: linear,
+        0: 1; pre (1, 5); post curve (1, 7),
+        2: 3; pre (1, 11); post curve (1, 13),
+    }
+    double b.spline = {
+        pre: linear, post: linear,
+        0: 1; pre (1, 5); post linear,
+        2: 3; pre (1, 11); post linear,
+    }
+    double c.spline = {
+        pre: linear, post: linear,
+        0: 1; pre (1, 5); post held,
+        2: 3; pre (1, 11); post held,
+    }
+    double h.spline = {
+        hermite,
+        pre: linear, post: linear,
+        0: 1; pre (5); post curve (7),
+        2: 3; pre (11); post curve (13),
+    }
+    double d.spline = {
+        pre: held, post: held,
+        0: 0 & 1; post linear,
+        2: 3 & 4; post linear,
+    }
+    double d2.spline = {
+        pre: linear, post: linear,
+        0: 0 & 1; post linear,
+        2: 3 & 4; post linear,
+    }
+    double one.spline = {
+        pre: linear, post: linear,
+        0: 0 & 1; pre (1, 5); post curve (1, 7),
+    }
+    double one2.spline = {
+        pre: sloped(2), post: sloped(3),
+        0: 0 & 1; pre (1, 5); post curve (1, 7),
+    }
+    double r.spline = {
+        post: loop reset, pre: loop oscillate,
+        0: 0; post linear,
+        2: 4 & 3; post linear,
+        3: 5,
+    }
+}
