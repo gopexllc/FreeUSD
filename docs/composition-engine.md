@@ -71,10 +71,14 @@ Observed OpenUSD behavior was followed where the specification's pseudo code dif
 - Hand-written fixtures in `tests/fixtures/compose`: 5 of 5 match OpenUSD
   (`tests/compose_stage_test.cpp` checks them without OpenUSD).
 - Random generated scenes (sublayers with offsets, every arc type, variants, cycles, nested
-  namespaces): 241 of 249 match OpenUSD on seeds 0 to 248.
-- Known gaps behind the remaining 8: specializes reached through references are not yet moved
-  to the root of the index the way OpenUSD orders them, implied class arcs in deeply nested
-  graphs, and OpenUSD culling arcs whose whole subtree has no specs, which can change what
-  namespace descendants see.
+  namespaces): 242 of 249 match OpenUSD on seeds 0 to 248.
+- Specializes are moved to the root of the prim index the way OpenUSD does it: a specialize
+  found below the root leaves an inert placeholder and its subtree moves to a copy at the root;
+  implied class arcs carry whole class trees (a class arc below an implied class node is implied
+  below that node); root specializes are ordered by the arc they stand for, implied (stronger
+  layer stack) copies first.
+- Known gaps behind the remaining 7: implied class arcs that are cycles for a prim but not for
+  its namespace children, deeply nested implied arcs, and OpenUSD culling arcs whose whole
+  subtree has no specs, which can change what namespace descendants see.
 - Not yet: instancing, value clips, splines, population masks, collections; routing the rest of
   `usd::Stage` (prim listing, metadata, edits) and the schema helpers through the engine.

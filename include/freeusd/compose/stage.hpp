@@ -116,6 +116,13 @@ struct PrimIndexNode {
   bool culled = false;      ///< Cut off: a cycle found once grafted under its parent.
   bool implies_nothing = false;  ///< Its implied class arc was a cycle; propagate no further.
   bool ancestral = false;   ///< Copied from the parent prim's index.
+  /// Specializes arcs live at the root of the index. For a node moved or copied there (and for
+  /// an implied specialize), the node it stands for; -1 otherwise.
+  int origin = -1;
+  /// For an inert specializes placeholder: the copy at the root that took its subtree.
+  int propagated_copy = -1;
+  /// For a class arc already implied across a layer stack boundary: the implied node.
+  int implied_to = -1;
 };
 
 struct PrimIndex {
