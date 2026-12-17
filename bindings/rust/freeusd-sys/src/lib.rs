@@ -3930,6 +3930,17 @@ extern "C" {
         time: f64,
         purposes_utf8: *const c_char,
     ) -> *mut c_char;
+    fn freeusd_composed_stage_bound_material_utf8(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        purpose_utf8: *const c_char,
+        out_material_utf8: *mut *mut c_char,
+        out_binding_utf8: *mut *mut c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_material_bindings_json_utf8(
+        stage: *const FreeusdComposedStage,
+        purposes_utf8: *const c_char,
+    ) -> *mut c_char;
     fn freeusd_composed_stage_free(stage: *mut FreeusdComposedStage);
     fn freeusd_composed_stage_to_json_utf8(stage: *const FreeusdComposedStage) -> *mut c_char;
     fn freeusd_composed_stage_error_count(stage: *const FreeusdComposedStage) -> usize;
@@ -4142,6 +4153,29 @@ impl ComposedStage {
             0 => Ok(None),
             _ => Err(format!("prim {prim_path} is not on the stage")),
         }
+    }
+
+    /// Material bound to a prim for a purpose ("" or "allPurpose", "full", "preview"):
+    /// Ok(Some((material, binding))) with material None when the winning binding targets no
+    /// Material, Ok(None) when no binding applies, Err when the prim is not on the stage.
+    pub fn bound_material(&self, prim_path: &str, purpose: &str) -> Result<Option<(Option<String>, String)>, String> {
+        let p = CString::new(prim_path).map_err(|e| e.to_string())?;
+        let u = CString::new(purpose).map_err(|e| e.to_string())?;
+        let mut m: *mut c_char = std::ptr::null_mut();
+        let mut b: *mut c_char = std::ptr::null_mut();
+        let r = unsafe { freeusd_composed_stage_bound_material_utf8(self.ptr, p.as_ptr(), u.as_ptr(), &mut m, &mut b) };
+        if r < 0 {
+            return Err(format!("prim {} is not on the stage", prim_path));
+        }
+        let material = take_c_string(m);
+        let binding = take_c_string(b);
+        Ok(if r == 1 { Some((material, binding.unwrap_or_default())) } else { None })
+    }
+
+    /// Bound material and binding of every prim for each comma-separated purpose, as JSON.
+    pub fn material_bindings_json(&self, purposes: &str) -> Option<String> {
+        let p = CString::new(purposes).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_material_bindings_json_utf8(self.ptr, p.as_ptr()) })
     }
 
     /// Transforms, bounds, purpose and visibility of every prim as JSON.
@@ -4513,6 +4547,19 @@ mod tests {
         let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
         assert!(stage.to_json().unwrap().contains("\"/World/Box\""));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn material_binding() {
+        let root = fixture_path("compose/material_binding.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert_eq!(
+            stage.bound_material("/Root/A", "full").unwrap(),
+            Some((Some("/Looks/M4".to_string()), "/Root.material:binding:collection:full:qq".to_string()))
+        );
+        assert_eq!(stage.bound_material("/Looks", "").unwrap(), None);
+        assert!(stage.bound_material("/Nope", "").is_err());
+        assert!(stage.material_bindings_json("allPurpose").unwrap().contains("/Root/E/F"));
     }
 
     #[test]

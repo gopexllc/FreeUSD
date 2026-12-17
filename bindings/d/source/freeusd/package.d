@@ -734,6 +734,23 @@ final class ComposedStage {
         return takeOwnedCString(freeusd_composed_stage_geom_json_utf8(handle, time, purposes.toStringz));
     }
 
+    /// Material bound to a prim for a purpose ("allPurpose", "full", "preview"): 1 with material
+    /// ("" when the binding targets no Material) and binding set, 0 when none applies, -1 if
+    /// the prim is not on the stage.
+    int boundMaterial(string primPath, string purpose, out string material, out string binding) {
+        char* m;
+        char* b;
+        const r = freeusd_composed_stage_bound_material_utf8(handle, primPath.toStringz, purpose.toStringz, &m, &b);
+        material = m is null ? "" : takeOwnedCString(m);
+        binding = b is null ? "" : takeOwnedCString(b);
+        return r;
+    }
+
+    /// Bound material and binding of every prim for each comma-separated purpose, as JSON.
+    string materialBindingsJson(string purposes = "allPurpose,full,preview") {
+        return takeOwnedCString(freeusd_composed_stage_material_bindings_json_utf8(handle, purposes.toStringz));
+    }
+
     /// Load state of a prim: bit 1 loaded, bit 2 has a payload; -1 if not on the stage.
     int loadState(string primPath) {
         return freeusd_composed_stage_prim_load_state(handle, primPath.toStringz);
@@ -1046,5 +1063,15 @@ unittest {
     ed.save();
     auto stage = ComposedStage.open(root);
     assert(stage.toJson().canFind(`"/World/Box"`));
+}
+
+unittest {
+    auto stage = ComposedStage.open("../../tests/fixtures/compose/material_binding.usda");
+    string m, b;
+    assert(stage.boundMaterial("/Root/A", "full", m, b) == 1);
+    assert(m == "/Looks/M4" && b == "/Root.material:binding:collection:full:qq");
+    assert(stage.boundMaterial("/Looks", "", m, b) == 0);
+    assert(stage.boundMaterial("/Nope", "", m, b) == -1);
+    assert(stage.materialBindingsJson().length > 0);
 }
 

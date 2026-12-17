@@ -294,6 +294,28 @@ int main(void) {
     freeusd_stage_editor_free(ed);
   }
 
+  {
+    FreeusdComposedStage* ms = freeusd_composed_stage_open_utf8(FREEUSD_TEST_FIXTURES_DIR "/compose/material_binding.usda", 1);
+    char *mat = NULL, *rel = NULL;
+    int r = ms ? freeusd_composed_stage_bound_material_utf8(ms, "/Root/A", "full", &mat, &rel) : -9;
+    if (r != 1 || !mat || strcmp(mat, "/Looks/M4") != 0 || !rel ||
+        strcmp(rel, "/Root.material:binding:collection:full:qq") != 0 ||
+        freeusd_composed_stage_bound_material_utf8(ms, "/Looks", NULL, NULL, NULL) != 0 ||
+        freeusd_composed_stage_bound_material_utf8(ms, "/Nope", NULL, NULL, NULL) != -1) {
+      fprintf(stderr, "FAIL material binding: %d %s %s\n", r, mat ? mat : "(null)", rel ? rel : "(null)");
+      g_fail = 1;
+    }
+    freeusd_string_free(mat);
+    freeusd_string_free(rel);
+    char* js = ms ? freeusd_composed_stage_material_bindings_json_utf8(ms, "allPurpose,full") : NULL;
+    if (!js || !strstr(js, "\"/Root/E/F\",\"bindings\":{\"allPurpose\":{\"material\":\"/Looks/M2\"")) {
+      fprintf(stderr, "FAIL material bindings json: %s\n", js ? js : "(null)");
+      g_fail = 1;
+    }
+    freeusd_string_free(js);
+    if (ms) freeusd_composed_stage_free(ms);
+  }
+
   if (!g_fail) printf("c compose contract ok\n");
   return g_fail;
 }

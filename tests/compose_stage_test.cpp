@@ -17,6 +17,7 @@
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/compose/edit.hpp"
 #include "freeusd/compose/geom.hpp"
+#include "freeusd/compose/shade.hpp"
 #include "freeusd/compose/stage.hpp"
 #include "freeusd/compose/variableExpression.hpp"
 
@@ -445,6 +446,25 @@ void TestAuthoring() {
   Check(!run({"arc", "/W", "references", "</A>", "7"}), "edit: bad list position is an error");
 }
 
+void TestMaterialBinding() {
+  namespace fc = freeusd::compose;
+  // Expected values checked against OpenUSD v26.11 (scripts/shade_openusd_conformance.py).
+  auto stage = Open("material_binding.usda");
+  if (!stage) return;
+  auto bound = [&](const char* path, const char* purpose) {
+    fc::BoundMaterial b;
+    return fc::ComputeBoundMaterial(*stage, path, purpose, &b) ? b.material + " " + b.binding : std::string("none");
+  };
+  Check(bound("/Root", "") == "/Looks/M1 /Root.material:binding", "shade: direct binding");
+  Check(bound("/Root/A", "") == "/Looks/M3 /Root.material:binding:collection:aa",
+        "shade: collection bindings in name order, before the direct binding");
+  Check(bound("/Root/A", "full") == "/Looks/M4 /Root.material:binding:collection:full:qq", "shade: purpose first");
+  Check(bound("/Root/B/C", "") == "/Looks/M4 /Root.material:binding:collection:mm", "shade: stronger ancestor collection");
+  Check(bound("/Root/B/D", "") == "/Looks/M2 /Root/B.material:binding", "shade: closest binding");
+  Check(bound("/Root/E/F", "") == "/Looks/M2 /Root/E.material:binding", "shade: outermost stronger binding");
+  Check(bound("/Looks", "") == "none", "shade: no binding");
+}
+
 int main() {
   TestArcs();
   TestRelocate();
@@ -459,6 +479,7 @@ int main() {
   TestLoadRules();
   TestGeom();
   TestAuthoring();
+  TestMaterialBinding();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;
