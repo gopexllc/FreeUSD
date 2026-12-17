@@ -104,3 +104,26 @@ func TestComposedStageSchema(t *testing.T) {
 		t.Error("SchemaRegistryJSON")
 	}
 }
+
+func TestComposedStageCollections(t *testing.T) {
+	dir := filepath.Join("..", "..", "tests", "fixtures", "compose")
+	s, err := OpenComposedStage(filepath.Join(dir, "collection_root.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	paths, err := s.CollectionPaths("/World.collection:lights")
+	if err != nil || len(paths) != 2 || paths[0] != "/World/Lights" || paths[1] != "/World/Lights/Key" {
+		t.Errorf("CollectionPaths = %v, %v", paths, err)
+	}
+	if in, ok := s.CollectionIncludes("/World.collection:lights", "/World/Lights/Off"); in || !ok {
+		t.Error("CollectionIncludes excluded prim")
+	}
+	m, err := s.MatchPathExpression("//{isa:Gprim}", "/", false)
+	if err != nil || len(m) != 1 || m[0] != "/World/Set/Floor" {
+		t.Errorf("MatchPathExpression = %v, %v", m, err)
+	}
+	if _, err := s.MatchPathExpression("/A &", "/", false); err == nil {
+		t.Error("expected a syntax error")
+	}
+}

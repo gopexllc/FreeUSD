@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "freeusd/compose/collection.hpp"
 #include "freeusd/compose/stage.hpp"
 
 #ifndef FREEUSD_TEST_FIXTURES_DIR
@@ -193,6 +194,36 @@ void TestInstancing() {
   }
 }
 
+void TestCollections() {
+  using freeusd::compose::CollectionIncludesPath;
+  using freeusd::compose::ComputeCollectionIncludedPaths;
+  using freeusd::compose::MatchPathExpression;
+  using freeusd::compose::PathExpression;
+  auto s = Open("collection_root.usda");
+  if (!s) return;
+  auto in = [&](const char* name) { return Join(ComputeCollectionIncludedPaths(*s, std::string("/World.collection:") + name)); };
+  Check(in("lights") == "/World/Lights,/World/Lights/Key", "collections: includes expand, excludes prune");
+  Check(in("props") == "/World/Set/Chair,/World/Set/Chair.size", "collections: explicitOnly lists exactly");
+  Check(in("models") == "/World/Set/Chair", "collections: membership expression with a predicate");
+  Check(in("both") == "/World/Lights/Key,/World/Lights/Off,/World/Set/Chair",
+        "collections: expression reference and a relative pattern");
+  Check(CollectionIncludesPath(*s, "/World.collection:lights", "/World/Lights/Key"), "collections: member query");
+  Check(!CollectionIncludesPath(*s, "/World.collection:lights", "/World/Lights/Off/Bulb"), "collections: excluded subtree");
+
+  auto m = [&](const char* e) { return Join(MatchPathExpression(*s, e, "/", false)); };
+  Check(m("/World/Set/* - /World/Set/T*") == "/World/Set/Chair,/World/Set/Floor", "expressions: glob and difference");
+  Check(m("//{isa:Gprim}") == "/World/Set/Floor", "expressions: isa predicate");
+  Check(m("//{model}") == "/World,/World/Set,/World/Set/Chair,/World/Set/Table", "expressions: model predicate");
+  Check(m("/World/Set/Chair /World/Lights//Bulb & //{not model}") == "/World/Lights/Off/Bulb",
+        "expressions: implied union binds tighter than &");
+  Check(m("~//Lights//") == "/World,/World/Set,/World/Set/Chair,/World/Set/Floor,/World/Set/Table", "expressions: complement");
+  Check(Join(MatchPathExpression(*s, "/World/Set/Chair.s*", "/", true)) == "/World/Set/Chair.size", "expressions: properties");
+  PathExpression bad;
+  std::string err;
+  Check(!PathExpression::Parse("/A & ", &bad, &err) && !err.empty(), "expressions: syntax errors are reported");
+  Check(!PathExpression::Parse("//{nosuch}", &bad, &err), "expressions: unknown predicates are errors");
+}
+
 }  // namespace
 
 int main() {
@@ -202,6 +233,7 @@ int main() {
   TestOrder();
   TestCycles();
   TestInstancing();
+  TestCollections();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

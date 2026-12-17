@@ -48,6 +48,7 @@
 #include "freeusd/usdShade/previewSurface.hpp"
 #include "freeusd/usdUtils/engineScene.hpp"
 #include "freeusd/usdVol/openVdbAsset.hpp"
+#include "freeusd/compose/collection.hpp"
 #include "freeusd/compose/json.hpp"
 #include "freeusd/compose/schemaRegistry.hpp"
 #include "freeusd/compose/stage.hpp"
@@ -5006,6 +5007,68 @@ char* freeusd_composed_stage_value_or_fallback_json_utf8(const FreeusdComposedSt
   }
   clear_error();
   return dup_cstr(freeusd::compose::ValueToJson(v));
+}
+
+namespace {
+std::string PathListJson(const std::vector<std::string>& paths) {
+  std::string out = "[";
+  for (std::size_t i = 0; i < paths.size(); ++i) {
+    if (i) out += ",";
+    out += "\"";
+    for (char c : paths[i]) {
+      if (c == '"' || c == '\\') out += '\\';
+      out += c;
+    }
+    out += "\"";
+  }
+  return out + "]";
+}
+}  // namespace
+
+char* freeusd_composed_stage_collection_paths_json_utf8(const FreeusdComposedStage* stage,
+                                                        const char* collection_path_utf8) {
+  if (!stage || !stage->inner || !collection_path_utf8) {
+    set_error("freeusd_composed_stage_collection_paths_json_utf8: null argument");
+    return nullptr;
+  }
+  std::string err;
+  const auto paths = freeusd::compose::ComputeCollectionIncludedPaths(*stage->inner, collection_path_utf8, &err);
+  if (!err.empty()) {
+    set_error(err);
+    return nullptr;
+  }
+  clear_error();
+  return dup_cstr(PathListJson(paths));
+}
+
+int freeusd_composed_stage_collection_includes(const FreeusdComposedStage* stage, const char* collection_path_utf8,
+                                               const char* path_utf8) {
+  if (!stage || !stage->inner || !collection_path_utf8 || !path_utf8) return -1;
+  std::string err;
+  const bool in = freeusd::compose::CollectionIncludesPath(*stage->inner, collection_path_utf8, path_utf8, &err);
+  if (!err.empty()) {
+    set_error(err);
+    return -1;
+  }
+  return in ? 1 : 0;
+}
+
+char* freeusd_composed_stage_match_path_expression_json_utf8(const FreeusdComposedStage* stage,
+                                                             const char* expression_utf8, const char* anchor_utf8,
+                                                             int include_properties) {
+  if (!stage || !stage->inner || !expression_utf8) {
+    set_error("freeusd_composed_stage_match_path_expression_json_utf8: null argument");
+    return nullptr;
+  }
+  std::string err;
+  const auto paths = freeusd::compose::MatchPathExpression(*stage->inner, expression_utf8,
+                                                           anchor_utf8 ? anchor_utf8 : "/", include_properties != 0, &err);
+  if (!err.empty()) {
+    set_error(err);
+    return nullptr;
+  }
+  clear_error();
+  return dup_cstr(PathListJson(paths));
 }
 
 const char* freeusd_schema_registry_version(void) { return freeusd::compose::SchemaRegistry::SourceVersion(); }

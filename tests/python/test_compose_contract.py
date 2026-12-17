@@ -58,3 +58,15 @@ def test_schema_registry() -> None:
     assert mesh["base"] == "PointBased" and mesh["kind"] == "concreteTyped"
     scheme = next(p for p in mesh["properties"] if p["name"] == "subdivisionScheme")
     assert scheme["fallback"] == "catmullClark" and scheme["uniform"] is True
+
+
+def test_collections_and_path_expressions() -> None:
+    stage = ComposedStage.open(str(FIXTURES / "collection_root.usda"))
+    assert stage.collection_paths("/World.collection:lights") == ["/World/Lights", "/World/Lights/Key"]
+    assert stage.collection_includes("/World.collection:lights", "/World/Lights/Off") is False
+    assert stage.match_path_expression("//{isa:Gprim}") == ["/World/Set/Floor"]
+    assert stage.match_path_expression("Set/Chair.s*", anchor="/World", include_properties=True) == [
+        "/World/Set/Chair.size"
+    ]
+    with pytest.raises(ValueError):
+        stage.match_path_expression("/A &")

@@ -64,7 +64,7 @@ add_custom_command(
           -P "${PROJECT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
   DEPENDS ${FREEUSD_SCHEMA_FILES} "${PROJECT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
   COMMENT "Embedding OpenUSD v26.11 schema data")
-add_library(freeusd_compose STATIC compose/stage.cpp compose/json.cpp compose/schemaRegistry.cpp
+add_library(freeusd_compose STATIC compose/stage.cpp compose/json.cpp compose/schemaRegistry.cpp compose/collection.cpp
                                    "${FREEUSD_SCHEMA_DATA_CPP}")
 add_library(freeusd::compose ALIAS freeusd_compose)
 target_include_directories(freeusd_compose PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")

@@ -3866,6 +3866,21 @@ extern "C" {
         attr_path_utf8: *const c_char,
         time: c_double,
     ) -> *mut c_char;
+    fn freeusd_composed_stage_collection_paths_json_utf8(
+        stage: *const FreeusdComposedStage,
+        collection_path_utf8: *const c_char,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_collection_includes(
+        stage: *const FreeusdComposedStage,
+        collection_path_utf8: *const c_char,
+        path_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_match_path_expression_json_utf8(
+        stage: *const FreeusdComposedStage,
+        expression_utf8: *const c_char,
+        anchor_utf8: *const c_char,
+        include_properties: c_int,
+    ) -> *mut c_char;
     fn freeusd_schema_registry_version() -> *const c_char;
     fn freeusd_schema_registry_json_utf8() -> *mut c_char;
 }
@@ -3879,6 +3894,32 @@ fn tri_state(r: c_int) -> Option<bool> {
     } else {
         Some(r == 1)
     }
+}
+
+/// Parse the C ABI's JSON array of path strings (paths never need escapes beyond \" and \\).
+fn path_list(p: *mut c_char) -> Result<Vec<String>, String> {
+    let text = take_c_string(p).ok_or_else(|| last_error_message().to_string())?;
+    let inner = text.trim().trim_start_matches('[').trim_end_matches(']');
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_str = false;
+    let mut esc = false;
+    for ch in inner.chars() {
+        if esc {
+            cur.push(ch);
+            esc = false;
+        } else if in_str && ch == '\\' {
+            esc = true;
+        } else if ch == '"' {
+            if in_str {
+                out.push(std::mem::take(&mut cur));
+            }
+            in_str = !in_str;
+        } else if in_str {
+            cur.push(ch);
+        }
+    }
+    Ok(out)
 }
 
 fn take_c_string(p: *mut c_char) -> Option<String> {
@@ -3981,6 +4022,40 @@ impl ComposedStage {
         tri_state(unsafe { freeusd_composed_stage_has_api(self.ptr, p.as_ptr(), a.as_ptr()) })
     }
 
+    /// Paths a collection ("/Prim.collection:name") includes, sorted; Err with the message
+    /// when it cannot be read.
+    pub fn collection_paths(&self, collection_path: &str) -> Result<Vec<String>, String> {
+        let c = CString::new(collection_path).map_err(|e| e.to_string())?;
+        path_list(unsafe { freeusd_composed_stage_collection_paths_json_utf8(self.ptr, c.as_ptr()) })
+    }
+
+    /// Whether `path` is in the collection; None on error.
+    pub fn collection_includes(&self, collection_path: &str, path: &str) -> Option<bool> {
+        let c = CString::new(collection_path).ok()?;
+        let p = CString::new(path).ok()?;
+        tri_state(unsafe { freeusd_composed_stage_collection_includes(self.ptr, c.as_ptr(), p.as_ptr()) })
+    }
+
+    /// Stage prims (and properties, with `include_properties`) a path expression matches,
+    /// sorted; Err with the message on a syntax error.
+    pub fn match_path_expression(
+        &self,
+        expression: &str,
+        anchor: &str,
+        include_properties: bool,
+    ) -> Result<Vec<String>, String> {
+        let e = CString::new(expression).map_err(|e| e.to_string())?;
+        let a = CString::new(anchor).map_err(|e| e.to_string())?;
+        path_list(unsafe {
+            freeusd_composed_stage_match_path_expression_json_utf8(
+                self.ptr,
+                e.as_ptr(),
+                a.as_ptr(),
+                include_properties as c_int,
+            )
+        })
+    }
+
     /// Like `value_at_time_json`, falling back to the schema's fallback value.
     pub fn value_or_fallback_json(&self, attr_path: &str, time: f64) -> Option<String> {
         let c = CString::new(attr_path).ok()?;
@@ -4065,6 +4140,24 @@ mod tests {
             Some("\"rightHanded\"")
         );
         assert_eq!(schema_registry_version(), "26.11");
+        let coll = ComposedStage::open(
+            fixture_path("compose/collection_root.usda").to_str().unwrap(),
+            true,
+        )
+        .expect("open");
+        assert_eq!(
+            coll.collection_paths("/World.collection:lights").unwrap(),
+            vec!["/World/Lights".to_string(), "/World/Lights/Key".to_string()]
+        );
+        assert_eq!(
+            coll.collection_includes("/World.collection:lights", "/World/Lights/Off"),
+            Some(false)
+        );
+        assert_eq!(
+            coll.match_path_expression("//{isa:Gprim}", "/", false).unwrap(),
+            vec!["/World/Set/Floor".to_string()]
+        );
+        assert!(coll.match_path_expression("/A &", "/", false).is_err());
         assert!(schema_registry_json()
             .unwrap()
             .contains("\"name\":\"Mesh\""));
