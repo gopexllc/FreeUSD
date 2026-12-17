@@ -494,7 +494,9 @@ class Reader {
     if (!Count(pos, &count)) return false;
     pos += 8;
     const auto n = static_cast<std::size_t>(count);
-    if (!compressed) return ReadElements(pos, n, out);
+    // Arrays shorter than 16 elements are stored uncompressed even when flagged compressed
+    // (OpenUSD writes and reads them that way).
+    if (!compressed || n < 16) return ReadElements(pos, n, out);
     std::vector<std::int64_t> ints;
     switch (out->type) {
       case ValueType::Int:

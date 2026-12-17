@@ -132,7 +132,8 @@ Status vocabulary:
 - `implemented`: `.usdc` root layers and sublayers open through `io::usda::LoadFromFile` / `usd::Stage::OpenFromRootFile` via the crate-to-USDA bridge (`parity_crate_scene.usdc`, `parity_crate_scene_sub.usdc`, `tests/usdc_stage_test.cpp`).
 - `implemented`: spec-driven USDA import into the shared layer document model (`freeusd::usdc::ImportUsda`), lossless USDA to USDC conversion and back; matches OpenUSD field for field on every repo fixture OpenUSD accepts (`parity_usda_grammar.usda`, `tests/usda_import_test.cpp`, [usda-import.md](usda-import.md)). `sdf::Layer` still loads text through the legacy subset parser.
 - `implemented`: USDZ package read and write in `freeusd::usdz` (stored entries, 64-byte alignment, first-layer rule), and `.usdz` root layers open through `usd::Stage` (`parity_package.usdz`, `tests/usdz_package_test.cpp`, [usdz-package.md](usdz-package.md)).
-- `planned`: saving layers as `.usdc`, C ABI and bindings for `freeusd::usdc`, package-relative asset paths, and spline knot decoding.
+- `implemented`: saving layers as `.usdc` and package-relative asset paths including nested packages (C ABI and Python, Go, Rust, D; checked against OpenUSD by `scripts/usdz_openusd_conformance.py`).
+- `planned`: spline knot decoding.
 
 ### Composition Semantics
 

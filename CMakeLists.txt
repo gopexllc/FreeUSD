@@ -95,6 +95,9 @@ if(FREEUSD_BUILD_TESTS)
   target_compile_definitions(
     freeusd_usda_import_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
 
+  add_executable(freeusd_ar_package_test tests/ar_package_test.cpp)
+  target_link_libraries(freeusd_ar_package_test PRIVATE freeusd::compose freeusd::io)
+
   add_executable(freeusd_compose_stage_test tests/compose_stage_test.cpp)
   target_link_libraries(freeusd_compose_stage_test PRIVATE freeusd::compose)
   target_compile_definitions(
@@ -298,6 +301,7 @@ if(FREEUSD_BUILD_TESTS)
   add_test(NAME freeusd_usdz_package_test COMMAND freeusd_usdz_package_test)
   add_test(NAME freeusd_usda_import_test COMMAND freeusd_usda_import_test)
   add_test(NAME freeusd_compose_stage_test COMMAND freeusd_compose_stage_test)
+  add_test(NAME freeusd_ar_package_test COMMAND freeusd_ar_package_test)
   add_test(NAME freeusd_schema_registry_test COMMAND freeusd_schema_registry_test)
   add_test(NAME freeusd_usd_geom_mesh_test COMMAND freeusd_usd_geom_mesh_test)
   add_test(NAME freeusd_usd_geom_boundable_mesh_test COMMAND freeusd_usd_geom_boundable_mesh_test)

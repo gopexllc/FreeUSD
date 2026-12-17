@@ -1622,6 +1622,65 @@ impl Layer {
         };
         unsafe { freeusd_layer_load_usda_from_string(self.ptr, cs.as_ptr()) }
     }
+
+    /// Replace the contents from a .usda/.usdc/.usdz file or a package-relative path.
+    pub fn load_file(&mut self, path: &str) -> Result<(), String> {
+        let p = CString::new(path).map_err(|e| e.to_string())?;
+        if unsafe { freeusd_layer_load_file_utf8(self.ptr, p.as_ptr()) } != 0 {
+            return Err(last_error_message().to_string());
+        }
+        Ok(())
+    }
+
+    /// Save; ".usdc" and ".usd" write a binary crate, ".usda" writes text.
+    pub fn save_file(&self, path: &str) -> Result<(), String> {
+        let p = CString::new(path).map_err(|e| e.to_string())?;
+        if unsafe { freeusd_layer_save_file_utf8(self.ptr, p.as_ptr()) } != 0 {
+            return Err(last_error_message().to_string());
+        }
+        Ok(())
+    }
+}
+
+/// True for package-relative paths ("outer[inner]").
+pub fn is_package_relative_path(path: &str) -> bool {
+    match CString::new(path) {
+        Ok(p) => (unsafe { freeusd_ar_is_package_relative_path_utf8(p.as_ptr()) }) != 0,
+        Err(_) => false,
+    }
+}
+
+/// Join a package path and a packaged path.
+pub fn join_package_relative_path(package: &str, packaged: &str) -> Option<String> {
+    let a = CString::new(package).ok()?;
+    let b = CString::new(packaged).ok()?;
+    take_c_string(unsafe { freeusd_ar_join_package_relative_path_utf8(a.as_ptr(), b.as_ptr()) })
+}
+
+/// Split at the outermost package, or the innermost when `innermost` is true.
+pub fn split_package_relative_path(path: &str, innermost: bool) -> Option<(String, String)> {
+    let p = CString::new(path).ok()?;
+    let mut a: *mut c_char = ptr::null_mut();
+    let mut b: *mut c_char = ptr::null_mut();
+    if unsafe { freeusd_ar_split_package_relative_path_utf8(p.as_ptr(), innermost as c_int, &mut a, &mut b) } != 0 {
+        return None;
+    }
+    Some((take_c_string(a)?, take_c_string(b)?))
+}
+
+/// Anchor an asset path to a layer identifier (inside packages when needed).
+pub fn anchor_asset_path(asset_path: &str, anchor: &str) -> Option<String> {
+    let a = CString::new(asset_path).ok()?;
+    let b = CString::new(anchor).ok()?;
+    take_c_string(unsafe { freeusd_ar_anchor_asset_path_utf8(a.as_ptr(), b.as_ptr()) })
+}
+
+/// True when the file or (possibly nested) packaged file exists.
+pub fn asset_exists(path: &str) -> bool {
+    match CString::new(path) {
+        Ok(p) => (unsafe { freeusd_ar_asset_exists_utf8(p.as_ptr()) }) != 0,
+        Err(_) => false,
+    }
 }
 
 pub struct Stage {
@@ -3847,6 +3906,21 @@ extern "C" {
         in_path_utf8: *const c_char,
         out_path_utf8: *const c_char,
     ) -> c_int;
+    fn freeusd_layer_load_file_utf8(layer: *mut FreeusdLayer, path_utf8: *const c_char) -> c_int;
+    fn freeusd_layer_save_file_utf8(layer: *const FreeusdLayer, path_utf8: *const c_char) -> c_int;
+    fn freeusd_ar_is_package_relative_path_utf8(path_utf8: *const c_char) -> c_int;
+    fn freeusd_ar_join_package_relative_path_utf8(
+        package_utf8: *const c_char,
+        packaged_utf8: *const c_char,
+    ) -> *mut c_char;
+    fn freeusd_ar_split_package_relative_path_utf8(
+        path_utf8: *const c_char,
+        innermost: c_int,
+        out_package: *mut *mut c_char,
+        out_packaged: *mut *mut c_char,
+    ) -> c_int;
+    fn freeusd_ar_anchor_asset_path_utf8(asset_path_utf8: *const c_char, anchor_utf8: *const c_char) -> *mut c_char;
+    fn freeusd_ar_asset_exists_utf8(path_utf8: *const c_char) -> c_int;
     fn freeusd_composed_stage_to_json_ex_utf8(
         stage: *const FreeusdComposedStage,
         flags: std::os::raw::c_uint,
@@ -4188,6 +4262,35 @@ mod tests {
         assert!(convert_layer_file(root.to_str().unwrap(), "x.txt").is_err());
         let _ = std::fs::remove_file(usdc);
         let _ = std::fs::remove_file(usda);
+    }
+
+    #[test]
+    fn package_paths_and_usdc_save() {
+        assert_eq!(
+            join_package_relative_path("a.usdz[b.usdz]", "c.usda").as_deref(),
+            Some("a.usdz[b.usdz[c.usda]]")
+        );
+        assert_eq!(
+            split_package_relative_path("a.usdz[b.usdz[c.usda]]", true),
+            Some(("a.usdz[b.usdz]".to_string(), "c.usda".to_string()))
+        );
+        assert_eq!(
+            anchor_asset_path("../t.png", "/x/a.usdz[b.usdz[sub/c.usda]]").as_deref(),
+            Some("/x/a.usdz[b.usdz[t.png]]")
+        );
+        assert!(is_package_relative_path("a.usdz[b]") && !is_package_relative_path("a[b]c"));
+        let pkg = fixture_path("parity_package.usdz");
+        let pkg = pkg.to_str().unwrap();
+        assert!(asset_exists(&format!("{pkg}[textures/albedo.png]")));
+        assert!(!asset_exists(&format!("{pkg}[nope.png]")));
+        let mut layer = Layer::new_anonymous(Some("pkg")).expect("layer");
+        layer.load_file(&format!("{pkg}[root.usda]")).expect("load");
+        let out = std::env::temp_dir().join(format!("freeusd_rust_saved_{}.usdc", std::process::id()));
+        layer.save_file(out.to_str().unwrap()).expect("save");
+        let stage = ComposedStage::open(out.to_str().unwrap(), true).expect("open saved");
+        assert_eq!(stage.value_at_time_json("/Asset.size", 0.0).as_deref(), Some("2"));
+        let _ = std::fs::remove_file(out);
+        assert!(layer.save_file("x.usdz").is_err());
     }
 
     #[test]

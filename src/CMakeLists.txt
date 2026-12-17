@@ -33,10 +33,10 @@ add_library(freeusd::vt ALIAS freeusd_vt)
 target_include_directories(freeusd_vt PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_vt PUBLIC freeusd_tf freeusd_gf freeusd_build_settings)
 
-add_library(freeusd_ar STATIC ar/defaultResolver.cpp ar/pathSecurity.cpp)
+add_library(freeusd_ar STATIC ar/defaultResolver.cpp ar/pathSecurity.cpp ar/packageUtils.cpp)
 add_library(freeusd::ar ALIAS freeusd_ar)
 target_include_directories(freeusd_ar PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(freeusd_ar PUBLIC freeusd_build_settings)
+target_link_libraries(freeusd_ar PUBLIC freeusd_usdz freeusd_build_settings)
 
 add_library(freeusd_sdf STATIC sdf/path.cpp sdf/layer.cpp sdf/fieldOpinion.cpp sdf/primReference.cpp)
 add_library(freeusd::sdf ALIAS freeusd_sdf)
@@ -68,7 +68,7 @@ add_library(freeusd_compose STATIC compose/stage.cpp compose/json.cpp compose/sc
                                    "${FREEUSD_SCHEMA_DATA_CPP}")
 add_library(freeusd::compose ALIAS freeusd_compose)
 target_include_directories(freeusd_compose PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(freeusd_compose PUBLIC freeusd_build_settings freeusd_usdc freeusd_usdz)
+target_link_libraries(freeusd_compose PUBLIC freeusd_build_settings freeusd_usdc freeusd_usdz freeusd_ar)
 set_target_properties(freeusd_compose PROPERTIES EXPORT_NAME compose)
 
 add_executable(freeusd_schemagen "${PROJECT_SOURCE_DIR}/tools/schemagen/main.cpp")

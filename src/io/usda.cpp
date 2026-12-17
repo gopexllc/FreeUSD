@@ -23,10 +23,13 @@
 #include "freeusd/sdf/layerOffset.hpp"
 #include "freeusd/sdf/path.hpp"
 #include "freeusd/tf/token.hpp"
+#include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/ar/pathSecurity.hpp"
 #include "freeusd/vt/value.hpp"
 #include "freeusd/usdc/reader.hpp"
 #include "freeusd/usdc/usdaExport.hpp"
+#include "freeusd/usdc/usdaImport.hpp"
+#include "freeusd/usdc/writer.hpp"
 #include "freeusd/usdz/package.hpp"
 
 namespace freeusd::io::usda {
@@ -953,7 +956,7 @@ std::string value_to_usda(const freeusd::vt::Value& v) {
   if (v.HoldsToken()) {
     freeusd::tf::Token t;
     v.GetToken(&t);
-    return t.GetText();
+    return escape_string(t.GetText());
   }
   if (v.HoldsTokenArray()) {
     std::vector<freeusd::tf::Token> tv;
@@ -963,8 +966,7 @@ std::string value_to_usda(const freeusd::vt::Value& v) {
       if (i) {
         o += ", ";
       }
-      o += '@';
-      o += tv[i].GetText();
+      o += escape_string(tv[i].GetText());
     }
     o += ']';
     return o;
@@ -1239,12 +1241,12 @@ ParenConsumeResult consume_paren_block(const std::vector<std::string>& lines,
 void strip_uniform_custom_qualifiers(std::string* line) {
   for (;;) {
     std::string_view s = trim(*line);
-    if (sv_starts_with(s, "uniform ") && (s.size() == 8 || std::isspace(static_cast<unsigned char>(s[8])))) {
-      *line = std::string(trim(s.substr(8)));
+    if (s.size() > 7 && sv_starts_with(s, "uniform") && std::isspace(static_cast<unsigned char>(s[7]))) {
+      *line = std::string(trim(s.substr(7)));
       continue;
     }
-    if (sv_starts_with(s, "custom ") && (s.size() == 7 || std::isspace(static_cast<unsigned char>(s[7])))) {
-      *line = std::string(trim(s.substr(7)));
+    if (s.size() > 6 && sv_starts_with(s, "custom") && std::isspace(static_cast<unsigned char>(s[6]))) {
+      *line = std::string(trim(s.substr(6)));
       continue;
     }
     break;
@@ -3358,6 +3360,26 @@ std::string SaveToString(const freeusd::sdf::Layer& layer) {
 }
 
 ParseResult LoadFromFile(const std::string& path, const std::shared_ptr<freeusd::sdf::Layer>& layer) {
+  if (freeusd::ar::IsPackageRelativePath(path)) {
+    // "pkg.usdz[inner/layer.usda]" (possibly nested): read the packaged file and load it as a
+    // standalone file would be loaded.
+    std::vector<std::uint8_t> asset;
+    std::string err;
+    ParseResult r;
+    if (!freeusd::ar::ReadAsset(path, &asset, &err)) {
+      r.ok = false;
+      r.line = 0;
+      r.message = err;
+      return r;
+    }
+    if (asset.size() > freeusd::ar::kMaxUsdaLayerFileBytes) {
+      r.ok = false;
+      r.line = 0;
+      r.message = "USDA file exceeds maximum allowed size";
+      return r;
+    }
+    return LoadFromBytes(std::string(asset.begin(), asset.end()), layer);
+  }
   std::ifstream in(path, std::ios::binary | std::ios::ate);
   if (!in) {
     ParseResult r;
@@ -3377,7 +3399,10 @@ ParseResult LoadFromFile(const std::string& path, const std::shared_ptr<freeusd:
   in.seekg(0, std::ios::beg);
   std::ostringstream oss;
   oss << in.rdbuf();
-  std::string bytes = oss.str();
+  return LoadFromBytes(oss.str(), layer);
+}
+
+ParseResult LoadFromBytes(std::string bytes, const std::shared_ptr<freeusd::sdf::Layer>& layer) {
   if (freeusd::usdz::Package::LooksLikePackage(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size())) {
     // USDZ package: the first entry is the root layer (.usda or .usdc).
     freeusd::usdz::Package pkg;
@@ -3419,7 +3444,61 @@ ParseResult LoadFromFile(const std::string& path, const std::shared_ptr<freeusd:
   return LoadFromString(bytes, layer);
 }
 
+namespace {
+
+bool EndsWith(const std::string& s, const char* ext) {
+  const std::string e = ext;
+  if (s.size() < e.size()) return false;
+  for (std::size_t i = 0; i < e.size(); ++i) {
+    if (std::tolower(static_cast<unsigned char>(s[s.size() - e.size() + i])) != e[i]) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+ParseResult SaveToCrate(const freeusd::sdf::Layer& layer, std::vector<std::uint8_t>* out) {
+  ParseResult r;
+  r.ok = false;
+  r.line = 0;
+  freeusd::usdc::CrateDocument doc;
+  freeusd::usdc::UsdaImportError e;
+  const std::string text = SaveToString(layer);
+  if (!freeusd::usdc::ImportUsda(text, &doc, &e)) {
+    r.line = e.line;
+    r.message = "cannot encode layer as USDC: " + e.message;
+    return r;
+  }
+  std::string err;
+  if (!freeusd::usdc::WriteCrate(doc, out, &err)) {
+    r.message = "USDC write error: " + err;
+    return r;
+  }
+  r.ok = true;
+  return r;
+}
+
 ParseResult SaveToFile(const std::string& path, const freeusd::sdf::Layer& layer) {
+  if (EndsWith(path, ".usdc") || EndsWith(path, ".usd")) {
+    // Binary crate: ".usdc" always, and ".usd" because crate is the default for that extension.
+    std::vector<std::uint8_t> bytes;
+    ParseResult r = SaveToCrate(layer, &bytes);
+    if (!r.ok) return r;
+    std::ofstream out(path, std::ios::binary);
+    if (!out || !out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) {
+      r.ok = false;
+      r.line = 0;
+      r.message = out ? "failed to write file" : "failed to open file";
+    }
+    return r;
+  }
+  if (EndsWith(path, ".usdz")) {
+    ParseResult r;
+    r.ok = false;
+    r.line = 0;
+    r.message = "layers cannot be saved as .usdz; write .usdc or .usda and package the files";
+    return r;
+  }
   ParseResult r;
   std::ofstream out(path, std::ios::binary);
   if (!out) {

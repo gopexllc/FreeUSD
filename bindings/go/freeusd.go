@@ -509,6 +509,88 @@ func (l *Layer) LoadUSDA(text string) int {
 	return int(C.freeusd_layer_load_usda_from_string(l.ptr, cs))
 }
 
+// LoadFile replaces layer contents from a .usda, .usdc or .usdz file, or a package-relative
+// path such as "pkg.usdz[inner/layer.usda]".
+func (l *Layer) LoadFile(path string) error {
+	if l == nil || l.ptr == nil {
+		return errors.New("nil layer")
+	}
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	if C.freeusd_layer_load_file_utf8(l.ptr, cs) != 0 {
+		return lastError()
+	}
+	return nil
+}
+
+// SaveFile writes the layer; ".usdc" and ".usd" write a binary crate, ".usda" writes text.
+func (l *Layer) SaveFile(path string) error {
+	if l == nil || l.ptr == nil {
+		return errors.New("nil layer")
+	}
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	if C.freeusd_layer_save_file_utf8(l.ptr, cs) != 0 {
+		return lastError()
+	}
+	return nil
+}
+
+// IsPackageRelativePath reports whether path has the form "outer[inner]".
+func IsPackageRelativePath(path string) bool {
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	return C.freeusd_ar_is_package_relative_path_utf8(cs) != 0
+}
+
+// JoinPackageRelativePath joins a package path and a packaged path.
+func JoinPackageRelativePath(pkg, packaged string) string {
+	cp := C.CString(pkg)
+	defer C.free(unsafe.Pointer(cp))
+	ci := C.CString(packaged)
+	defer C.free(unsafe.Pointer(ci))
+	return takeString(C.freeusd_ar_join_package_relative_path_utf8(cp, ci))
+}
+
+// SplitPackageRelativePath splits at the outermost package, or the innermost when innermost is true.
+func SplitPackageRelativePath(path string, innermost bool) (string, string) {
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	var a, b *C.char
+	flag := C.int(0)
+	if innermost {
+		flag = 1
+	}
+	if C.freeusd_ar_split_package_relative_path_utf8(cs, flag, &a, &b) != 0 {
+		return path, ""
+	}
+	return takeString(a), takeString(b)
+}
+
+// AnchorAssetPath anchors an asset path to a layer identifier (inside packages when needed).
+func AnchorAssetPath(assetPath, anchor string) string {
+	ca := C.CString(assetPath)
+	defer C.free(unsafe.Pointer(ca))
+	cn := C.CString(anchor)
+	defer C.free(unsafe.Pointer(cn))
+	return takeString(C.freeusd_ar_anchor_asset_path_utf8(ca, cn))
+}
+
+// AssetExists reports whether a file or (possibly nested) packaged file exists.
+func AssetExists(path string) bool {
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	return C.freeusd_ar_asset_exists_utf8(cs) != 0
+}
+
+func takeString(p *C.char) string {
+	if p == nil {
+		return ""
+	}
+	defer C.freeusd_string_free(p)
+	return C.GoString(p)
+}
+
 // Sublayer stacking policy for OpenStageFromRootFile (matches C++ RootLayerSublayersPolicy).
 const (
 	RootSubNone       = 0

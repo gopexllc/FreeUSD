@@ -15,6 +15,7 @@
 #include <sstream>
 
 #include "freeusd/usdc/usdaImport.hpp"
+#include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/usdz/package.hpp"
 
 namespace freeusd::compose {
@@ -148,47 +149,6 @@ std::string StripVariants(const std::string& p) {
   return out.empty() ? "/" : out;
 }
 
-bool ReadFile(const std::string& path, std::vector<std::uint8_t>* out) {
-  std::ifstream f(path, std::ios::binary);
-  if (!f) return false;
-  out->assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-  return true;
-}
-
-std::string Normalize(const std::string& path) {
-  // Collapse "." and ".." segments in a '/'-separated file path.
-  const bool abs = !path.empty() && path[0] == '/';
-  std::vector<std::string> parts;
-  std::string cur;
-  for (std::size_t i = 0; i <= path.size(); ++i) {
-    if (i == path.size() || path[i] == '/') {
-      if (cur == "..") {
-        if (!parts.empty() && parts.back() != "..") parts.pop_back();
-        else if (!abs) parts.push_back("..");
-      } else if (!cur.empty() && cur != ".") {
-        parts.push_back(cur);
-      }
-      cur.clear();
-    } else {
-      cur += path[i];
-    }
-  }
-  std::string out = abs ? "/" : "";
-  for (std::size_t i = 0; i < parts.size(); ++i) {
-    if (i) out += "/";
-    out += parts[i];
-  }
-  return out.empty() ? (abs ? "/" : ".") : out;
-}
-
-// "pkg.usdz[inner/a.usda]" -> ("pkg.usdz", "inner/a.usda"); no brackets -> (path, "").
-std::pair<std::string, std::string> SplitPackage(const std::string& id) {
-  if (id.empty() || id.back() != ']') return {id, std::string()};
-  const std::size_t open = id.find('[');
-  if (open == std::string::npos) return {id, std::string()};
-  return {id.substr(0, open), id.substr(open + 1, id.size() - open - 2)};
-}
-
 }  // namespace
 
 // ---- layers -----------------------------------------------------------------------------------
@@ -212,21 +172,7 @@ void LayerCache::Add(const std::string& identifier, LayerData data) {
 }
 
 std::string LayerCache::Resolve(const std::string& asset_path, const std::string& anchor) {
-  if (asset_path.empty()) return std::string();
-  if (asset_path.find("://") != std::string::npos || asset_path[0] == '/') return Normalize(asset_path);
-  if (asset_path.size() > 2 && asset_path[1] == ':') return asset_path;  // drive letter
-  const auto [anchor_file, anchor_inner] = SplitPackage(anchor);
-  if (!anchor_inner.empty()) {
-    // Inside a package: resolve against the inner layer's directory.
-    const std::size_t slash = anchor_inner.rfind('/');
-    const std::string dir = slash == std::string::npos ? std::string() : anchor_inner.substr(0, slash + 1);
-    std::string inner = Normalize(dir + asset_path);
-    if (inner.compare(0, 2, "./") == 0) inner = inner.substr(2);
-    return anchor_file + "[" + inner + "]";
-  }
-  const std::size_t slash = anchor.rfind('/');
-  const std::string dir = slash == std::string::npos ? std::string() : anchor.substr(0, slash + 1);
-  return Normalize(dir + asset_path);
+  return freeusd::ar::AnchorAssetPath(asset_path, anchor);
 }
 
 std::shared_ptr<const Layer> LayerCache::Open(const std::string& asset_path, const std::string& anchor,
@@ -245,23 +191,20 @@ std::shared_ptr<const Layer> LayerCache::Open(const std::string& asset_path, con
     if (err) *err = why;
     return nullptr;
   };
-  const auto [file, inner] = SplitPackage(id);
   std::vector<std::uint8_t> bytes;
-  if (!ReadFile(file, &bytes)) return fail("cannot open @" + id + "@");
+  std::string aerr;
+  if (!freeusd::ar::ReadAsset(id, &bytes, &aerr)) return fail(aerr.rfind("cannot open", 0) == 0 ? "cannot open @" + id + "@" : aerr);
   if (freeusd::usdz::Package::LooksLikePackage(bytes.data(), bytes.size())) {
+    // A package (possibly packaged inside another): its root layer is the first entry. Name
+    // that layer by its entry so that relative paths resolve inside the package.
     freeusd::usdz::Package pkg;
     std::string perr;
     if (!pkg.Open(bytes.data(), bytes.size(), &perr)) return fail(id + ": " + perr);
-    const freeusd::usdz::Entry* e = inner.empty() ? pkg.RootLayer() : pkg.Find(inner);
-    if (!e) return fail(id + ": no such package entry");
-    bytes = pkg.Read(*e);
-    if (inner.empty()) {
-      // Name the root layer by its entry so that relative paths resolve inside the package.
-      const std::string inner_id = file + "[" + e->name + "]";
-      auto layer = Open(inner_id, std::string(), err);
-      if (layer) layers_[id] = layer;
-      return layer;
-    }
+    const freeusd::usdz::Entry* e = pkg.RootLayer();
+    if (!e) return fail(id + ": package has no root layer");
+    auto layer = Open(freeusd::ar::JoinPackageRelativePath(id, e->name), std::string(), err);
+    if (layer) layers_[id] = layer;
+    return layer;
   }
   LayerData data;
   std::string rerr;

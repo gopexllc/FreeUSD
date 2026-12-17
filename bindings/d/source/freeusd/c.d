@@ -329,6 +329,12 @@ int freeusd_composed_stage_specifier(const(FreeusdComposedStage)* stage, const(c
 char* freeusd_composed_stage_value_at_time_json_utf8(const(FreeusdComposedStage)* stage,
     const(char)* attr_path_utf8, double time);
 int freeusd_layer_convert_file_utf8(const(char)* in_path_utf8, const(char)* out_path_utf8);
+int freeusd_ar_is_package_relative_path_utf8(const(char)* path_utf8);
+char* freeusd_ar_join_package_relative_path_utf8(const(char)* package_utf8, const(char)* packaged_utf8);
+int freeusd_ar_split_package_relative_path_utf8(const(char)* path_utf8, int innermost, char** out_package,
+    char** out_packaged);
+char* freeusd_ar_anchor_asset_path_utf8(const(char)* asset_path_utf8, const(char)* anchor_utf8);
+int freeusd_ar_asset_exists_utf8(const(char)* path_utf8);
 enum uint FREEUSD_COMPOSE_JSON_SCHEMA = 1;
 char* freeusd_composed_stage_to_json_ex_utf8(const(FreeusdComposedStage)* stage, uint flags);
 int freeusd_composed_stage_is_a(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,

@@ -127,3 +127,45 @@ func TestComposedStageCollections(t *testing.T) {
 		t.Error("expected a syntax error")
 	}
 }
+
+func TestPackagePathsAndUsdcSave(t *testing.T) {
+	if got := JoinPackageRelativePath("a.usdz[b.usdz]", "c.usda"); got != "a.usdz[b.usdz[c.usda]]" {
+		t.Fatalf("join: %q", got)
+	}
+	if p, i := SplitPackageRelativePath("a.usdz[b.usdz[c.usda]]", true); p != "a.usdz[b.usdz]" || i != "c.usda" {
+		t.Fatalf("split inner: %q %q", p, i)
+	}
+	if p, i := SplitPackageRelativePath("a.usdz[b.usdz[c.usda]]", false); p != "a.usdz" || i != "b.usdz[c.usda]" {
+		t.Fatalf("split outer: %q %q", p, i)
+	}
+	if got := AnchorAssetPath("../t.png", "/x/a.usdz[b.usdz[sub/c.usda]]"); got != "/x/a.usdz[b.usdz[t.png]]" {
+		t.Fatalf("anchor: %q", got)
+	}
+	if !IsPackageRelativePath("a.usdz[b]") || IsPackageRelativePath("a[b]c") {
+		t.Fatal("is package-relative")
+	}
+	pkg := filepath.Join("..", "..", "tests", "fixtures", "parity_package.usdz")
+	if !AssetExists(pkg+"[textures/albedo.png]") || AssetExists(pkg+"[nope.png]") {
+		t.Fatal("asset exists")
+	}
+	l := NewAnonymousLayer("pkg")
+	defer l.Free()
+	if err := l.LoadFile(pkg + "[root.usda]"); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "saved.usdc")
+	if err := l.SaveFile(out); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenComposedStage(out, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, ok := s.ValueAtTimeJSON("/Asset.size", 0); !ok || v != "2" {
+		t.Fatalf("saved value: %q", v)
+	}
+	if err := l.SaveFile(filepath.Join(t.TempDir(), "x.usdz")); err == nil {
+		t.Fatal("usdz save should fail")
+	}
+}

@@ -51,9 +51,9 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | USDC | Crate writer with byte-stable output | implemented |
 | USDC | Open `.usdc` through `sdf::Layer` / `usd::Stage` | implemented |
 | USDC | USDA to USDC and back, lossless (`freeusd_usdcdump --from-usda` / `--usda`), checked against OpenUSD on 40 fixtures | implemented |
-| USDC | Save `sdf::Layer` edits as `.usdc` | missing |
+| USDC | Save `sdf::Layer` edits as `.usdc` | implemented for standard USDA layers (see [usdz-package.md](usdz-package.md)) |
 | USDZ | Package read (zip layout, alignment, first-layer rule) and write; open `.usdz` through `usd::Stage` | implemented (see [usdz-package.md](usdz-package.md)) |
-| USDZ | Package-relative asset paths (`pkg.usdz[inner/file]`) through the resolver | missing |
+| USDZ | Package-relative asset paths (`pkg.usdz[inner/file]`), nested packages, through the resolver and composition | implemented (see [usdz-package.md](usdz-package.md)) |
 | Asset resolution | Resolver contexts, anchored paths, package-relative paths | partial |
 | Composition | Prim index with correct strength ordering across local, inherits, variants, relocates, references, payloads, specializes | partial: new engine `freeusd::compose` matches OpenUSD on 242 of 249 random scenes (see [composition-engine.md](composition-engine.md)); `usd::Stage` specifier and value reads on file-opened stages now come from the engine |
 | Composition | List-op composition for every list-valued field | implemented in `freeusd::compose` |
