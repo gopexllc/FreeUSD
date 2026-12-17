@@ -1,6 +1,6 @@
 /**
  * @file freeusd.h
- * SPDX-License-Identifier: GPL-3.0-or-later
+ * SPDX-License-Identifier: MIT
  *
  * @brief Stable C ABI for FreeUSD (implemented in C++; no OpenUSD/Pixar code).
  *
@@ -1235,6 +1235,94 @@ FREEUSD_C_API int freeusd_stage_list_composed_prim_variant_names_utf8(const Free
                                                                       const char* prim_path_utf8,
                                                                       const char* variant_set_name_utf8,
                                                                       char*** out_strings, size_t* out_count);
+
+
+/* ---- Spec-driven composition engine (freeusd::compose) and format conversion ---- */
+
+typedef struct FreeusdComposedStage FreeusdComposedStage;
+
+/**
+ * Open @p root_path_utf8 (.usda, .usdc or .usdz) with the spec-driven composition engine.
+ * @p load_payloads is 0 or 1. Returns NULL on failure (see @ref freeusd_last_error_message).
+ * Composition errors that do not stop composition are listed by
+ * @ref freeusd_composed_stage_error_count / @ref freeusd_composed_stage_error_utf8.
+ */
+FREEUSD_C_API FreeusdComposedStage* freeusd_composed_stage_open_utf8(const char* root_path_utf8, int load_payloads);
+
+FREEUSD_C_API void freeusd_composed_stage_free(FreeusdComposedStage* stage);
+
+/**
+ * JSON snapshot of the composed stage (see include/freeusd/compose/json.hpp). Every binding
+ * returns this text unchanged, which makes it the cross-language contract. Free with
+ * @ref freeusd_string_free. NULL on failure.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_to_json_utf8(const FreeusdComposedStage* stage);
+
+FREEUSD_C_API size_t freeusd_composed_stage_error_count(const FreeusdComposedStage* stage);
+
+/** Composition error @p index. Free with @ref freeusd_string_free; NULL when out of range. */
+FREEUSD_C_API char* freeusd_composed_stage_error_utf8(const FreeusdComposedStage* stage, size_t index);
+
+/**
+ * Paths of all populated prims in depth-first order (pseudo-root excluded). On
+ * @ref FREEUSD_OK, free @p *out_paths / @p *out_count with @ref freeusd_path_list_free.
+ */
+FREEUSD_C_API int freeusd_composed_stage_prim_paths_utf8(const FreeusdComposedStage* stage, char*** out_paths,
+                                                         size_t* out_count);
+
+/** Resolved specifier of a prim: 0 def, 1 over, 2 class; -1 if the prim is not on the stage. */
+FREEUSD_C_API int freeusd_composed_stage_specifier(const FreeusdComposedStage* stage, const char* prim_path_utf8);
+
+/**
+ * Attribute value at a stage time as JSON (same encoding as the snapshot). Free with
+ * @ref freeusd_string_free. Returns NULL (with @ref FREEUSD_ERR_NOT_FOUND recorded) when the
+ * attribute has no value at that time.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_value_at_time_json_utf8(const FreeusdComposedStage* stage,
+                                                                   const char* attr_path_utf8, double time);
+
+/** Flags for @ref freeusd_composed_stage_to_json_ex_utf8. */
+#define FREEUSD_COMPOSE_JSON_SCHEMA 1u /**< add per prim "isA", "propertyNames", "schemaValues" */
+
+/** Like @ref freeusd_composed_stage_to_json_utf8 with options (FREEUSD_COMPOSE_JSON_* flags). */
+FREEUSD_C_API char* freeusd_composed_stage_to_json_ex_utf8(const FreeusdComposedStage* stage, unsigned flags);
+
+/**
+ * 1 when the prim's type is @p schema_name or derives from it (e.g. "Gprim"), 0 when not, -1 when
+ * the prim is not on the stage.
+ */
+FREEUSD_C_API int freeusd_composed_stage_is_a(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                              const char* schema_name_utf8);
+
+/**
+ * 1 when the prim has API schema @p api_name applied ("CollectionAPI" matches any instance,
+ * "CollectionAPI:lights" one instance; built-in API schemas count), 0 when not, -1 when the prim
+ * is not on the stage.
+ */
+FREEUSD_C_API int freeusd_composed_stage_has_api(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                                 const char* api_name_utf8);
+
+/**
+ * Like @ref freeusd_composed_stage_value_at_time_json_utf8, but falls back to the schema's
+ * fallback value when nothing is authored.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_value_or_fallback_json_utf8(const FreeusdComposedStage* stage,
+                                                                       const char* attr_path_utf8, double time);
+
+/** OpenUSD version the embedded schema data was taken from (static string, e.g. "26.11"). */
+FREEUSD_C_API const char* freeusd_schema_registry_version(void);
+
+/**
+ * The whole schema registry as JSON (see include/freeusd/compose/json.hpp,
+ * SchemaRegistryToJson). Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_schema_registry_json_utf8(void);
+
+/**
+ * Convert a layer file between formats, chosen by extension: input .usda, .usdc or .usdz (its
+ * root layer); output .usda or .usdc. Lossless between USDA and USDC.
+ */
+FREEUSD_C_API int freeusd_layer_convert_file_utf8(const char* in_path_utf8, const char* out_path_utf8);
 
 #ifdef __cplusplus
 }

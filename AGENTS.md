@@ -2,11 +2,11 @@
 
 Short onboarding for Cursor agents and the `tools/agent` SDK harness. Full rules live in [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/clean-room-policy.md](docs/clean-room-policy.md).
 
-## North star (GPL stack)
+## North star (MIT stack)
 
-FreeUSD targets a **full OpenUSD-shaped library stack** (formats, composition, schema helpers, FFI) under **GPL-3.0-or-later**, implemented **clean-room** for GPL game-engine integration. It is **not** a drop-in Pixar OpenUSD replacement; claims must follow [docs/compatibility-claims.md](docs/compatibility-claims.md) and [docs/openusd-parity-matrix.md](docs/openusd-parity-matrix.md).
+FreeUSD targets a **full OpenUSD-shaped library stack** (formats, composition, schema helpers, FFI) under the **MIT** license, implemented **clean-room** so any engine or tool, open or closed source, can embed it. It is **not** a drop-in Pixar OpenUSD replacement; claims must follow [docs/compatibility-claims.md](docs/compatibility-claims.md) and [docs/openusd-parity-matrix.md](docs/openusd-parity-matrix.md).
 
-## GPL / clean-room (non-negotiable)
+## License / clean-room (non-negotiable)
 
 - **Never** copy Pixar / AOUSD source, patches, or transliterations into this repo.
 - Implement from **published formats**, repo-owned fixtures, independent tests, and behavior described without upstream implementation text.
@@ -115,14 +115,14 @@ Follow [docs/compatibility-claims.md](docs/compatibility-claims.md). Never claim
 
 ## Learned User Preferences
 
-- Build the full OpenUSD-shaped stack under GPL-3.0-or-later with clean-room implementation only (no Pixar/AOUSD source copies).
+- Build the full OpenUSD-shaped stack under MIT with clean-room implementation only (no Pixar/AOUSD source copies).
 - Advance behavioral parity incrementally: one fixture-backed slice at a time, not broad refactors.
 - Keep C++, C ABI, Python, Go, and Rust feature surfaces aligned after C++ behavior is validated.
 - Prioritize glTF-aligned skeleton, bone animation, and morph/blend-shape behavior when working `usdSkel`.
 - Run `ctest` and `scripts/run_ci_locally.sh` when GitHub Actions is blocked before reporting work complete.
 - Create git commits and pushes only when the user explicitly asks; exclude unrelated WIP from commits.
-- Target GPL game-engine integration (importer/editor/runtime subset), not drop-in full OpenUSD replacement.
-- Keep USD-to-knowledge-graph and ontology-grounding work inside clean-room, GPL-compatible boundaries; treat papers as research context, not source text or proof of implemented parity.
+- Target long-running full OpenUSD feature parity (see docs/parity-roadmap.md), usable from C++, C, Python, Go, Rust, and D under MIT.
+- Keep USD-to-knowledge-graph and ontology-grounding work inside clean-room, MIT-compatible boundaries; treat papers as research context, not source text or proof of implemented parity.
 - Use plain ASCII punctuation in user-facing docs (avoid em dashes).
 - Cross-language parity matters: mirror validated C ABI slices in Go/Rust, not only Python.
 

@@ -4,20 +4,23 @@
 // (so build/src/libfreeusd_*.a exist). Then, with CGO enabled:
 //
 //	CGO_CFLAGS="-I$PWD/include" \
-//	CGO_LDFLAGS="-L$PWD/build/src -lfreeusd_c -lfreeusd_base -lfreeusd_io -lfreeusd_usd -lfreeusd_ar -lfreeusd_pcp -lfreeusd_sdf -lfreeusd_vt -lfreeusd_tf -lfreeusd_plug -lstdc++ -lm" \
+//	CGO_LDFLAGS="-L$PWD/build/src -lfreeusd_c -lfreeusd_base -lfreeusd_io -lfreeusd_usd -lfreeusd_compose -lfreeusd_usdz -lfreeusd_usdc -lfreeusd_ar -lfreeusd_pcp -lfreeusd_sdf -lfreeusd_vt -lfreeusd_tf -lfreeusd_plug -lstdc++ -lm" \
 //	go test ./bindings/go/...
 package freeusd
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/../../include
-#cgo linux LDFLAGS: -L${SRCDIR}/../../build/src -lfreeusd_c -lfreeusd_base -lfreeusd_usdUtils -lfreeusd_usdSkel -lfreeusd_usdShade -lfreeusd_usdLux -lfreeusd_usdPhysics -lfreeusd_usdVol -lfreeusd_usdSemantics -lfreeusd_usdGeom -lfreeusd_usd -lfreeusd_ar -lfreeusd_io -lfreeusd_pcp -lfreeusd_sdf -lfreeusd_vt -lfreeusd_tf -lfreeusd_gf -lfreeusd_plug -lstdc++ -lm -lz -llz4
-#cgo darwin LDFLAGS: -L${SRCDIR}/../../build/src -lfreeusd_c -lfreeusd_base -lfreeusd_usdUtils -lfreeusd_usdSkel -lfreeusd_usdShade -lfreeusd_usdLux -lfreeusd_usdPhysics -lfreeusd_usdVol -lfreeusd_usdSemantics -lfreeusd_usdGeom -lfreeusd_usd -lfreeusd_ar -lfreeusd_io -lfreeusd_pcp -lfreeusd_sdf -lfreeusd_vt -lfreeusd_tf -lfreeusd_gf -lfreeusd_plug -lc++ -lm -lz -llz4
+#cgo linux LDFLAGS: -L${SRCDIR}/../../build/src -lfreeusd_c -lfreeusd_base -lfreeusd_usdUtils -lfreeusd_usdSkel -lfreeusd_usdShade -lfreeusd_usdLux -lfreeusd_usdPhysics -lfreeusd_usdVol -lfreeusd_usdSemantics -lfreeusd_usdGeom -lfreeusd_usd -lfreeusd_compose -lfreeusd_usdz -lfreeusd_usdc -lfreeusd_ar -lfreeusd_io -lfreeusd_pcp -lfreeusd_sdf -lfreeusd_vt -lfreeusd_tf -lfreeusd_gf -lfreeusd_plug -lstdc++ -lm -lz -llz4
+#cgo darwin LDFLAGS: -L${SRCDIR}/../../build/src -lfreeusd_c -lfreeusd_base -lfreeusd_usdUtils -lfreeusd_usdSkel -lfreeusd_usdShade -lfreeusd_usdLux -lfreeusd_usdPhysics -lfreeusd_usdVol -lfreeusd_usdSemantics -lfreeusd_usdGeom -lfreeusd_usd -lfreeusd_compose -lfreeusd_usdz -lfreeusd_usdc -lfreeusd_ar -lfreeusd_io -lfreeusd_pcp -lfreeusd_sdf -lfreeusd_vt -lfreeusd_tf -lfreeusd_gf -lfreeusd_plug -lc++ -lm -lz -llz4
 #include <stdlib.h>
 #include <freeusd/c/freeusd.h>
 */
 import "C"
 
-import "unsafe"
+import (
+	"errors"
+	"unsafe"
+)
 
 // VersionString returns the FreeUSD library version (static storage in C; do not free).
 func VersionString() string {
@@ -2365,4 +2368,160 @@ func ComputeSkinningMatrices(jointWorld, inverseBind [][16]float64) (palette [][
 		}
 	}
 	return palette, 0
+}
+
+// ComposedStage is a stage composed by the spec-driven composition engine (freeusd::compose).
+type ComposedStage struct {
+	p *C.FreeusdComposedStage
+}
+
+// OpenComposedStage opens a .usda, .usdc or .usdz root layer. Call Close when done.
+func OpenComposedStage(path string, loadPayloads bool) (*ComposedStage, error) {
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	lp := C.int(0)
+	if loadPayloads {
+		lp = 1
+	}
+	p := C.freeusd_composed_stage_open_utf8(cs, lp)
+	if p == nil {
+		return nil, lastError()
+	}
+	return &ComposedStage{p: p}, nil
+}
+
+// Close releases the stage.
+func (s *ComposedStage) Close() {
+	if s != nil && s.p != nil {
+		C.freeusd_composed_stage_free(s.p)
+		s.p = nil
+	}
+}
+
+func takeCString(p *C.char) (string, bool) {
+	if p == nil {
+		return "", false
+	}
+	defer C.freeusd_string_free(p)
+	return C.GoString(p), true
+}
+
+// JSON returns the stage snapshot, the cross-language contract text.
+func (s *ComposedStage) JSON() (string, error) {
+	out, ok := takeCString(C.freeusd_composed_stage_to_json_utf8(s.p))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
+// Errors lists composition errors that did not stop composition.
+func (s *ComposedStage) Errors() []string {
+	n := int(C.freeusd_composed_stage_error_count(s.p))
+	out := make([]string, 0, n)
+	for i := 0; i < n; i++ {
+		e, _ := takeCString(C.freeusd_composed_stage_error_utf8(s.p, C.size_t(i)))
+		out = append(out, e)
+	}
+	return out
+}
+
+// PrimPaths lists populated prims in depth-first order.
+func (s *ComposedStage) PrimPaths() []string {
+	var raw **C.char
+	var n C.size_t
+	if C.freeusd_composed_stage_prim_paths_utf8(s.p, &raw, &n) != 0 || raw == nil {
+		return nil
+	}
+	defer C.freeusd_path_list_free(raw, n)
+	out := make([]string, int(n))
+	base := unsafe.Pointer(raw)
+	step := unsafe.Sizeof(raw)
+	for i := range out {
+		out[i] = C.GoString(*(**C.char)(unsafe.Add(base, uintptr(i)*step)))
+	}
+	return out
+}
+
+// Specifier returns 0 def, 1 over, 2 class, or -1 if the prim is not on the stage.
+func (s *ComposedStage) Specifier(primPath string) int {
+	cs := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cs))
+	return int(C.freeusd_composed_stage_specifier(s.p, cs))
+}
+
+// ValueAtTimeJSON returns an attribute value at a stage time as JSON; ok is false when there is none.
+func (s *ComposedStage) ValueAtTimeJSON(attrPath string, time float64) (string, bool) {
+	cs := C.CString(attrPath)
+	defer C.free(unsafe.Pointer(cs))
+	return takeCString(C.freeusd_composed_stage_value_at_time_json_utf8(s.p, cs, C.double(time)))
+}
+
+// SchemaJSON is JSON with the schema fields added per prim ("isA", "propertyNames",
+// "schemaValues"); same text as the C, Python, Rust and D bindings.
+func (s *ComposedStage) SchemaJSON() (string, error) {
+	j, ok := takeCString(C.freeusd_composed_stage_to_json_ex_utf8(s.p, C.FREEUSD_COMPOSE_JSON_SCHEMA))
+	if !ok {
+		return "", lastError()
+	}
+	return j, nil
+}
+
+func (s *ComposedStage) triState(r C.int) (bool, bool) { return r == 1, r >= 0 }
+
+// IsA reports whether the prim's type is schema or derives from it; ok is false when the
+// prim is not on the stage.
+func (s *ComposedStage) IsA(primPath, schema string) (isA bool, ok bool) {
+	cp, cs := C.CString(primPath), C.CString(schema)
+	defer C.free(unsafe.Pointer(cp))
+	defer C.free(unsafe.Pointer(cs))
+	return s.triState(C.freeusd_composed_stage_is_a(s.p, cp, cs))
+}
+
+// HasAPI reports whether an API schema ("CollectionAPI" or "CollectionAPI:name") is applied;
+// ok is false when the prim is not on the stage.
+func (s *ComposedStage) HasAPI(primPath, api string) (has bool, ok bool) {
+	cp, ca := C.CString(primPath), C.CString(api)
+	defer C.free(unsafe.Pointer(cp))
+	defer C.free(unsafe.Pointer(ca))
+	return s.triState(C.freeusd_composed_stage_has_api(s.p, cp, ca))
+}
+
+// ValueOrFallbackJSON is ValueAtTimeJSON falling back to the schema's fallback value.
+func (s *ComposedStage) ValueOrFallbackJSON(attrPath string, time float64) (string, bool) {
+	cs := C.CString(attrPath)
+	defer C.free(unsafe.Pointer(cs))
+	return takeCString(C.freeusd_composed_stage_value_or_fallback_json_utf8(s.p, cs, C.double(time)))
+}
+
+// SchemaRegistryVersion is the OpenUSD version the embedded schema data comes from.
+func SchemaRegistryVersion() string { return C.GoString(C.freeusd_schema_registry_version()) }
+
+// SchemaRegistryJSON returns the whole schema registry as JSON.
+func SchemaRegistryJSON() (string, error) {
+	j, ok := takeCString(C.freeusd_schema_registry_json_utf8())
+	if !ok {
+		return "", lastError()
+	}
+	return j, nil
+}
+
+// ConvertLayerFile converts .usda/.usdc/.usdz input to .usda or .usdc output (by extension).
+func ConvertLayerFile(inPath, outPath string) error {
+	ci := C.CString(inPath)
+	defer C.free(unsafe.Pointer(ci))
+	co := C.CString(outPath)
+	defer C.free(unsafe.Pointer(co))
+	if C.freeusd_layer_convert_file_utf8(ci, co) != 0 {
+		return lastError()
+	}
+	return nil
+}
+
+func lastError() error {
+	msg := LastErrorMessage()
+	if msg == "" {
+		msg = "freeusd: unknown error"
+	}
+	return errors.New(msg)
 }

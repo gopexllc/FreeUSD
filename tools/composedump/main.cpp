@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: MIT */
+// composedump: print a composed stage (freeusd::compose) as JSON for differential tests.
+//
+//   freeusd_composedump [--no-payloads] [--times t1,t2,...] root.usda
+//
+// Output: {"errors": [...], "prims": [{"path", "specifier", "typeName", "active", "kind",
+// "children", "properties", "variants", "attrs": {name: {"default", "samples", "at": [...]}},
+// "rels": {name: [targets]}, "customData"}]}
+
+#include <cstdio>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "freeusd/compose/json.hpp"
+#include "freeusd/compose/stage.hpp"
+
+using namespace freeusd::compose;
+using freeusd::usdc::ValueType;
+
+int main(int argc, char** argv) {
+  StageOptions opt;
+  std::vector<double> times = {-5, 0, 0.5, 1, 2.5, 7, 10, 13, 24, 100};
+  const char* root = nullptr;
+  bool with_schema = false;
+  std::string show;  // --opinions <path>: print the prim index and opinions instead
+  for (int i = 1; i < argc; ++i) {
+    const std::string a = argv[i];
+    if (a == "--no-payloads") opt.load_payloads = false;
+    else if (a == "--schema") with_schema = true;
+    else if (a == "--opinions" && i + 1 < argc) show = argv[++i];
+    else if (a == "--times" && i + 1 < argc) {
+      times.clear();
+      std::stringstream ss(argv[++i]);
+      std::string t;
+      while (std::getline(ss, t, ',')) times.push_back(std::stod(t));
+    } else root = argv[i];
+  }
+  if (!root) {
+    std::fprintf(stderr, "usage: %s [--no-payloads] [--times a,b] root.usda\n", argv[0]);
+    return 2;
+  }
+  std::string err;
+  auto stage = ComposedStage::Open(root, opt, &err);
+  if (!stage) {
+    std::fprintf(stderr, "%s\n", err.c_str());
+    return 1;
+  }
+  if (!show.empty()) {
+    std::string prim = show.substr(0, show.find('.', show.rfind('/')));
+    const PrimIndex& idx = stage->IndexFor(prim);
+    for (int ni : idx.strength_order) {
+      const auto& n = idx.nodes[static_cast<std::size_t>(ni)];
+      int depth = 0;
+      for (int k = n.parent; k >= 0; k = idx.nodes[static_cast<std::size_t>(k)].parent) ++depth;
+      std::printf("%*snode %d %s %s @%s@ off=(%g,%g) depth=%d order=%d%s%s\n", depth * 2, "", ni, ArcTypeName(n.arc),
+                  n.path.c_str(), n.stack->root_identifier.c_str(), n.offset.offset, n.offset.scale, n.namespace_depth,
+                  n.sibling_order, n.implied ? " implied" : "", n.inert ? " inert" : "");
+    }
+    for (const auto& op : stage->OpinionsFor(show)) {
+      std::printf("opinion %s <%s> node %d off=(%g,%g)\n", op.layer->Identifier().c_str(), op.path.c_str(), op.node,
+                  op.offset.offset, op.offset.scale);
+    }
+    return 0;
+  }
+  std::fputs(ToJson(*stage, JsonOptions{times, with_schema}).c_str(), stdout);
+  return 0;
+}

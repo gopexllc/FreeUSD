@@ -670,3 +670,132 @@ unittest {
     assert(stage.readPreviewSurfaceMetallicTextureAssetPath(shaderPath, 1.0) == "textures/metallic.png");
     assert(stage.readPreviewSurfaceRoughnessTextureAssetPath(shaderPath, 1.0) == "textures/roughness.png");
 }
+
+/// A stage composed by the spec-driven composition engine (freeusd::compose).
+final class ComposedStage {
+    private FreeusdComposedStage* handle;
+
+    private this(FreeusdComposedStage* handle) {
+        this.handle = handle;
+    }
+
+    ~this() {
+        close();
+    }
+
+    /// Open a .usda, .usdc or .usdz root layer.
+    static ComposedStage open(string path, bool loadPayloads = true) {
+        auto h = freeusd_composed_stage_open_utf8(path.toStringz, loadPayloads ? 1 : 0);
+        if (h is null) {
+            throw new FreeUsdException(lastErrorMessage());
+        }
+        return new ComposedStage(h);
+    }
+
+    void close() {
+        if (handle !is null) {
+            freeusd_composed_stage_free(handle);
+            handle = null;
+        }
+    }
+
+    /// Stage snapshot as JSON: the cross-language contract text.
+    string toJson() {
+        return takeOwnedCString(freeusd_composed_stage_to_json_utf8(handle));
+    }
+
+    string[] errors() {
+        string[] result;
+        foreach (i; 0 .. freeusd_composed_stage_error_count(handle)) {
+            result ~= takeOwnedCString(freeusd_composed_stage_error_utf8(handle, i));
+        }
+        return result;
+    }
+
+    string[] primPaths() {
+        char** raw;
+        size_t count;
+        check(freeusd_composed_stage_prim_paths_utf8(handle, &raw, &count), "composed_stage_prim_paths");
+        scope(exit) freeusd_path_list_free(raw, count);
+        string[] result;
+        foreach (i; 0 .. count) {
+            result ~= fromStringz(raw[i]).idup;
+        }
+        return result;
+    }
+
+    /// 0 def, 1 over, 2 class, -1 when the prim is not on the stage.
+    int specifier(string primPath) {
+        return freeusd_composed_stage_specifier(handle, primPath.toStringz);
+    }
+
+    /// Attribute value at a stage time as JSON; null when it has no value then.
+    string valueAtTimeJson(string attrPath, double time) {
+        auto p = freeusd_composed_stage_value_at_time_json_utf8(handle, attrPath.toStringz, time);
+        return p is null ? null : takeOwnedCString(p);
+    }
+
+    /// Snapshot with the schema fields per prim (same text as every other binding).
+    string toSchemaJson() {
+        return takeOwnedCString(freeusd_composed_stage_to_json_ex_utf8(handle, FREEUSD_COMPOSE_JSON_SCHEMA));
+    }
+
+    /// 1 when the prim's type is schemaName or derives from it, 0 when not, -1 when missing.
+    int isA(string primPath, string schemaName) {
+        return freeusd_composed_stage_is_a(handle, primPath.toStringz, schemaName.toStringz);
+    }
+
+    /// 1 when the API schema ("CollectionAPI" or "CollectionAPI:name") is applied, 0 when
+    /// not, -1 when the prim is missing.
+    int hasApi(string primPath, string apiName) {
+        return freeusd_composed_stage_has_api(handle, primPath.toStringz, apiName.toStringz);
+    }
+
+    /// Like valueAtTimeJson, falling back to the schema's fallback value.
+    string valueOrFallbackJson(string attrPath, double time) {
+        auto p = freeusd_composed_stage_value_or_fallback_json_utf8(handle, attrPath.toStringz, time);
+        return p is null ? null : takeOwnedCString(p);
+    }
+}
+
+/// OpenUSD version the embedded schema data comes from (e.g. "26.11").
+string schemaRegistryVersion() {
+    return fromStringz(freeusd_schema_registry_version()).idup;
+}
+
+/// The whole schema registry as JSON.
+string schemaRegistryJson() {
+    return takeOwnedCString(freeusd_schema_registry_json_utf8());
+}
+
+/// Convert .usda/.usdc/.usdz input to .usda or .usdc output (chosen by extension).
+void convertLayerFile(string inPath, string outPath) {
+    check(freeusd_layer_convert_file_utf8(inPath.toStringz, outPath.toStringz), "layer_convert_file");
+}
+
+unittest {
+    import std.file : readText;
+
+    foreach (name; ["arcs", "relocate", "specifier", "order"]) {
+        auto stage = ComposedStage.open("../../tests/fixtures/compose/" ~ name ~ "_root.usda");
+        assert(stage.toJson() == readText("../../tests/fixtures/compose/" ~ name ~ "_root.expected.json"));
+        assert(stage.errors().length == 0);
+        stage.close();
+    }
+}
+
+unittest {
+    import std.algorithm.searching : canFind;
+    import std.file : readText;
+
+    auto stage = ComposedStage.open("../../tests/fixtures/compose/schema_root.usda");
+    assert(stage.toSchemaJson() == readText("../../tests/fixtures/compose/schema_root.expected.json"));
+    assert(stage.isA("/World/Ground", "Gprim") == 1);
+    assert(stage.isA("/World/Group", "Xformable") == 0);
+    assert(stage.isA("/Nope", "Typed") == -1);
+    assert(stage.hasApi("/World/Ground", "CollectionAPI:lights") == 1);
+    assert(stage.valueOrFallbackJson("/World/Ground.orientation", 0.0) == `"rightHanded"`);
+    assert(schemaRegistryVersion() == "26.11");
+    assert(schemaRegistryJson().canFind(`"name":"Mesh"`));
+    stage.close();
+}

@@ -1,0 +1,39 @@
+#usda 1.0
+# Schema data for usdRi reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class "StatementsAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+}
+
+class "RiMaterialAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    token outputs:ri:displacement (
+        displayGroup = "Outputs"
+    )
+    token outputs:ri:surface (
+        displayGroup = "Outputs"
+    )
+    token outputs:ri:volume (
+        displayGroup = "Outputs"
+    )
+}
+
+class "RiSplineAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+}

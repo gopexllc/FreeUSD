@@ -1,0 +1,4 @@
+{"errors":[],"prims":[{"path":"/Char","specifier":0,"typeName":"","active":true,"kind":"","children":["Rig","Arm"],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/Char/Rig","specifier":0,"typeName":"","active":true,"kind":"","children":["Leg"],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/Char/Rig/Leg","specifier":0,"typeName":"","active":true,"kind":"","children":[],"properties":["arm"],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{"arm":["/Char/Arm","/Char/Arm.length"]}},
+{"path":"/Char/Arm","specifier":0,"typeName":"","active":true,"kind":"","children":[],"properties":["length","parent","width"],"variants":{},"customData":{},"apiSchemas":[],"attrs":{"length":{"default":3,"samples":[],"at":[3,3,3,3,3,3,3,3,3,3],"connections":[]},"width":{"default":2,"samples":[],"at":[2,2,2,2,2,2,2,2,2,2],"connections":[]}},"rels":{"parent":["/Char/Rig"]}}]}

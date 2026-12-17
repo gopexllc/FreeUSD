@@ -1,0 +1,61 @@
+#usda 1.0
+# Schema data for usdMedia reduced from OpenUSD v26.11 generatedSchema.usda and schema.usda
+# by tools/schemagen (documentation removed). Do not edit; run scripts/gen_schema_registry.py.
+
+class SpatialAudio "SpatialAudio" (
+    customData = {
+        token baseSchema = "Xformable"
+    }
+)
+{
+    uniform token auralMode = "spatial" (
+        allowedTokens = ["spatial", "nonSpatial"]
+    )
+    uniform timecode endTime = 0
+    uniform asset filePath = @@
+    double gain = 1
+    uniform double mediaOffset = 0
+    uniform token playbackMode = "onceFromStart" (
+        allowedTokens = ["onceFromStart", "onceFromStartToEnd", "loopFromStart", "loopFromStartToEnd", "loopFromStage"]
+    )
+    rel proxyPrim
+    uniform token purpose = "default" (
+        allowedTokens = ["default", "render", "proxy", "guide"]
+    )
+    uniform timecode startTime = 0
+    token visibility = "inherited" (
+        allowedTokens = ["inherited", "invisible"]
+    )
+    uniform token[] xformOpOrder
+}
+
+class "AssetPreviewsAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+}
+
+class "AuthorshipAPI" (
+    customData = {
+        token baseSchema = "APISchemaBase"
+        token apiSchemaType = "multipleApply"
+    }
+)
+{
+    uniform string[] authorship:__INSTANCE_NAME__:contact
+    uniform string[] authorship:__INSTANCE_NAME__:copyrightOwner
+    uniform string authorship:__INSTANCE_NAME__:created
+    uniform string[] authorship:__INSTANCE_NAME__:creator
+    uniform string authorship:__INSTANCE_NAME__:description
+    uniform string authorship:__INSTANCE_NAME__:digitalSourceType
+    uniform string[] authorship:__INSTANCE_NAME__:inputs (
+        arraySizeConstraint = -2
+    )
+    uniform string authorship:__INSTANCE_NAME__:instanceID
+    uniform string authorship:__INSTANCE_NAME__:softwarePackage
+    uniform string authorship:__INSTANCE_NAME__:softwareVersion
+    uniform string authorship:__INSTANCE_NAME__:usageTerms
+}

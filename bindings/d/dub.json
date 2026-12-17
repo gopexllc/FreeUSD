@@ -1,7 +1,7 @@
 {
   "name": "freeusd-d",
   "description": "D bindings for the stable FreeUSD C ABI.",
-  "license": "GPL-3.0-or-later",
+  "license": "MIT",
   "targetType": "library",
   "sourcePaths": ["source"],
   "lflags-linux": [
@@ -17,6 +17,9 @@
     "-lfreeusd_usdSemantics",
     "-lfreeusd_usdGeom",
     "-lfreeusd_usd",
+    "-lfreeusd_compose",
+    "-lfreeusd_usdz",
+    "-lfreeusd_usdc",
     "-lfreeusd_ar",
     "-lfreeusd_io",
     "-lfreeusd_pcp",
@@ -43,6 +46,9 @@
     "-lfreeusd_usdSemantics",
     "-lfreeusd_usdGeom",
     "-lfreeusd_usd",
+    "-lfreeusd_compose",
+    "-lfreeusd_usdz",
+    "-lfreeusd_usdc",
     "-lfreeusd_ar",
     "-lfreeusd_io",
     "-lfreeusd_pcp",

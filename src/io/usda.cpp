@@ -25,6 +25,9 @@
 #include "freeusd/tf/token.hpp"
 #include "freeusd/ar/pathSecurity.hpp"
 #include "freeusd/vt/value.hpp"
+#include "freeusd/usdc/reader.hpp"
+#include "freeusd/usdc/usdaExport.hpp"
+#include "freeusd/usdz/package.hpp"
 
 namespace freeusd::io::usda {
 namespace {
@@ -3374,7 +3377,46 @@ ParseResult LoadFromFile(const std::string& path, const std::shared_ptr<freeusd:
   in.seekg(0, std::ios::beg);
   std::ostringstream oss;
   oss << in.rdbuf();
-  return LoadFromString(oss.str(), layer);
+  std::string bytes = oss.str();
+  if (freeusd::usdz::Package::LooksLikePackage(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size())) {
+    // USDZ package: the first entry is the root layer (.usda or .usdc).
+    freeusd::usdz::Package pkg;
+    std::string err;
+    if (!pkg.Open(reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size(), &err) || !pkg.RootLayer()) {
+      ParseResult r;
+      r.ok = false;
+      r.line = 0;
+      r.message = err.empty() ? std::string("USDZ package has no root layer") : err;
+      return r;
+    }
+    const auto root = pkg.Read(*pkg.RootLayer());
+    bytes.assign(root.begin(), root.end());
+  }
+  const auto* data = reinterpret_cast<const std::uint8_t*>(bytes.data());
+  if (freeusd::usdc::LooksLikeCrate(data, bytes.size())) {
+    // Binary crate (.usdc / .usd): decode with the spec-conformant reader and load the
+    // equivalent USDA so both formats share one layer-building path.
+    freeusd::usdc::CrateDocument doc;
+    std::string err;
+    if (freeusd::usdc::ReadCrate(data, bytes.size(), &doc, &err) && doc.specs.empty()) {
+      err = "crate has no specs (every layer has at least its pseudo-root spec)";
+      doc = freeusd::usdc::CrateDocument();
+      ParseResult r;
+      r.ok = false;
+      r.line = 0;
+      r.message = "USDC decode error: " + err;
+      return r;
+    }
+    if (!err.empty()) {
+      ParseResult r;
+      r.ok = false;
+      r.line = 0;
+      r.message = "USDC decode error: " + err;
+      return r;
+    }
+    return LoadFromString(freeusd::usdc::ExportToUsda(doc), layer);
+  }
+  return LoadFromString(bytes, layer);
 }
 
 ParseResult SaveToFile(const std::string& path, const freeusd::sdf::Layer& layer) {

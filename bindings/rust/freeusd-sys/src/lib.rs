@@ -3812,6 +3812,212 @@ impl Stage {
     }
 }
 
+#[repr(C)]
+pub struct FreeusdComposedStage {
+    _private: [u8; 0],
+}
+
+extern "C" {
+    fn freeusd_composed_stage_open_utf8(
+        root_path_utf8: *const c_char,
+        load_payloads: c_int,
+    ) -> *mut FreeusdComposedStage;
+    fn freeusd_composed_stage_free(stage: *mut FreeusdComposedStage);
+    fn freeusd_composed_stage_to_json_utf8(stage: *const FreeusdComposedStage) -> *mut c_char;
+    fn freeusd_composed_stage_error_count(stage: *const FreeusdComposedStage) -> usize;
+    fn freeusd_composed_stage_error_utf8(
+        stage: *const FreeusdComposedStage,
+        index: usize,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_prim_paths_utf8(
+        stage: *const FreeusdComposedStage,
+        out_paths: *mut *mut *mut c_char,
+        out_count: *mut usize,
+    ) -> c_int;
+    fn freeusd_composed_stage_specifier(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_value_at_time_json_utf8(
+        stage: *const FreeusdComposedStage,
+        attr_path_utf8: *const c_char,
+        time: c_double,
+    ) -> *mut c_char;
+    fn freeusd_layer_convert_file_utf8(
+        in_path_utf8: *const c_char,
+        out_path_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_to_json_ex_utf8(
+        stage: *const FreeusdComposedStage,
+        flags: std::os::raw::c_uint,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_is_a(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        schema_name_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_has_api(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        api_name_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_value_or_fallback_json_utf8(
+        stage: *const FreeusdComposedStage,
+        attr_path_utf8: *const c_char,
+        time: c_double,
+    ) -> *mut c_char;
+    fn freeusd_schema_registry_version() -> *const c_char;
+    fn freeusd_schema_registry_json_utf8() -> *mut c_char;
+}
+
+/// `FREEUSD_COMPOSE_JSON_SCHEMA`: add per prim "isA", "propertyNames", "schemaValues".
+const COMPOSE_JSON_SCHEMA: std::os::raw::c_uint = 1;
+
+fn tri_state(r: c_int) -> Option<bool> {
+    if r < 0 {
+        None
+    } else {
+        Some(r == 1)
+    }
+}
+
+fn take_c_string(p: *mut c_char) -> Option<String> {
+    if p.is_null() {
+        return None;
+    }
+    let s = unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned();
+    unsafe { freeusd_string_free(p) };
+    Some(s)
+}
+
+/// A stage composed by the spec-driven composition engine (freeusd::compose).
+pub struct ComposedStage {
+    ptr: *mut FreeusdComposedStage,
+}
+
+impl ComposedStage {
+    /// Open a .usda, .usdc or .usdz root layer.
+    pub fn open(path: &str, load_payloads: bool) -> Result<Self, String> {
+        let c = CString::new(path).map_err(|e| e.to_string())?;
+        let ptr = unsafe { freeusd_composed_stage_open_utf8(c.as_ptr(), load_payloads as c_int) };
+        if ptr.is_null() {
+            return Err(last_error_message().to_string());
+        }
+        Ok(Self { ptr })
+    }
+
+    /// Stage snapshot as JSON: the cross-language contract text.
+    pub fn to_json(&self) -> Option<String> {
+        take_c_string(unsafe { freeusd_composed_stage_to_json_utf8(self.ptr) })
+    }
+
+    /// Composition errors that did not stop composition.
+    pub fn errors(&self) -> Vec<String> {
+        let n = unsafe { freeusd_composed_stage_error_count(self.ptr) };
+        (0..n)
+            .filter_map(|i| {
+                take_c_string(unsafe { freeusd_composed_stage_error_utf8(self.ptr, i) })
+            })
+            .collect()
+    }
+
+    /// Populated prim paths in depth-first order.
+    pub fn prim_paths(&self) -> Vec<String> {
+        let mut raw: *mut *mut c_char = ptr::null_mut();
+        let mut n: usize = 0;
+        if unsafe { freeusd_composed_stage_prim_paths_utf8(self.ptr, &mut raw, &mut n) } != 0
+            || raw.is_null()
+        {
+            return Vec::new();
+        }
+        let out = (0..n)
+            .map(|i| {
+                unsafe { CStr::from_ptr(*raw.add(i)) }
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        unsafe { freeusd_path_list_free(raw, n) };
+        out
+    }
+
+    /// 0 def, 1 over, 2 class, -1 when the prim is not on the stage.
+    pub fn specifier(&self, prim_path: &str) -> i32 {
+        let Ok(c) = CString::new(prim_path) else {
+            return -1;
+        };
+        unsafe { freeusd_composed_stage_specifier(self.ptr, c.as_ptr()) }
+    }
+
+    /// Attribute value at a stage time as JSON, or None when it has no value then.
+    pub fn value_at_time_json(&self, attr_path: &str, time: f64) -> Option<String> {
+        let c = CString::new(attr_path).ok()?;
+        take_c_string(unsafe {
+            freeusd_composed_stage_value_at_time_json_utf8(self.ptr, c.as_ptr(), time)
+        })
+    }
+}
+
+impl ComposedStage {
+    /// Snapshot with the schema fields per prim (same text as every other binding).
+    pub fn to_schema_json(&self) -> Option<String> {
+        take_c_string(unsafe {
+            freeusd_composed_stage_to_json_ex_utf8(self.ptr, COMPOSE_JSON_SCHEMA)
+        })
+    }
+
+    /// Whether the prim's type is `schema` or derives from it; None when the prim is missing.
+    pub fn is_a(&self, prim_path: &str, schema: &str) -> Option<bool> {
+        let p = CString::new(prim_path).ok()?;
+        let s = CString::new(schema).ok()?;
+        tri_state(unsafe { freeusd_composed_stage_is_a(self.ptr, p.as_ptr(), s.as_ptr()) })
+    }
+
+    /// Whether an API schema ("CollectionAPI" or "CollectionAPI:name") is applied; None when
+    /// the prim is missing.
+    pub fn has_api(&self, prim_path: &str, api: &str) -> Option<bool> {
+        let p = CString::new(prim_path).ok()?;
+        let a = CString::new(api).ok()?;
+        tri_state(unsafe { freeusd_composed_stage_has_api(self.ptr, p.as_ptr(), a.as_ptr()) })
+    }
+
+    /// Like `value_at_time_json`, falling back to the schema's fallback value.
+    pub fn value_or_fallback_json(&self, attr_path: &str, time: f64) -> Option<String> {
+        let c = CString::new(attr_path).ok()?;
+        take_c_string(unsafe {
+            freeusd_composed_stage_value_or_fallback_json_utf8(self.ptr, c.as_ptr(), time)
+        })
+    }
+}
+
+impl Drop for ComposedStage {
+    fn drop(&mut self) {
+        unsafe { freeusd_composed_stage_free(self.ptr) };
+    }
+}
+
+/// OpenUSD version the embedded schema data comes from (e.g. "26.11").
+pub fn schema_registry_version() -> String {
+    unsafe { CStr::from_ptr(freeusd_schema_registry_version()) }
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// The whole schema registry as JSON.
+pub fn schema_registry_json() -> Option<String> {
+    take_c_string(unsafe { freeusd_schema_registry_json_utf8() })
+}
+
+/// Convert .usda/.usdc/.usdz input to .usda or .usdc output (chosen by extension).
+pub fn convert_layer_file(in_path: &str, out_path: &str) -> Result<(), String> {
+    let i = CString::new(in_path).map_err(|e| e.to_string())?;
+    let o = CString::new(out_path).map_err(|e| e.to_string())?;
+    if unsafe { freeusd_layer_convert_file_utf8(i.as_ptr(), o.as_ptr()) } != 0 {
+        return Err(last_error_message().to_string());
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3821,6 +4027,74 @@ mod tests {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../tests/fixtures")
             .join(name)
+    }
+
+    // Same snapshots as C c_compose_contract, Python and Go (byte for byte).
+    #[test]
+    fn composed_stage_contract() {
+        for name in ["arcs", "relocate", "specifier", "order"] {
+            let root = fixture_path(&format!("compose/{name}_root.usda"));
+            let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+            let want = std::fs::read_to_string(fixture_path(&format!(
+                "compose/{name}_root.expected.json"
+            )))
+            .unwrap();
+            assert_eq!(stage.to_json().as_deref(), Some(want.as_str()), "{name}");
+            assert!(stage.errors().is_empty(), "{name}");
+        }
+    }
+
+    #[test]
+    fn composed_stage_schema() {
+        let root = fixture_path("compose/schema_root.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        let want =
+            std::fs::read_to_string(fixture_path("compose/schema_root.expected.json")).unwrap();
+        assert_eq!(stage.to_schema_json().as_deref(), Some(want.as_str()));
+        assert_eq!(stage.is_a("/World/Ground", "Gprim"), Some(true));
+        assert_eq!(stage.is_a("/World/Group", "Xformable"), Some(false));
+        assert_eq!(stage.is_a("/Nope", "Typed"), None);
+        assert_eq!(
+            stage.has_api("/World/Ground", "CollectionAPI:lights"),
+            Some(true)
+        );
+        assert_eq!(
+            stage
+                .value_or_fallback_json("/World/Ground.orientation", 0.0)
+                .as_deref(),
+            Some("\"rightHanded\"")
+        );
+        assert_eq!(schema_registry_version(), "26.11");
+        assert!(schema_registry_json()
+            .unwrap()
+            .contains("\"name\":\"Mesh\""));
+    }
+
+    #[test]
+    fn composed_stage_queries_and_convert() {
+        let root = fixture_path("compose/arcs_root.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert_eq!(
+            stage.prim_paths().first().map(String::as_str),
+            Some("/World")
+        );
+        assert_eq!(stage.specifier("/Base"), 2);
+        assert_eq!(stage.specifier("/Nope"), -1);
+        assert_eq!(
+            stage.value_at_time_json("/World.fromSub", 20.0).as_deref(),
+            Some("5")
+        );
+        let dir = std::env::temp_dir();
+        let usdc = dir.join(format!("freeusd_rust_compose_{}.usdc", std::process::id()));
+        let usda = dir.join(format!("freeusd_rust_compose_{}.usda", std::process::id()));
+        convert_layer_file(root.to_str().unwrap(), usdc.to_str().unwrap()).expect("to usdc");
+        convert_layer_file(usdc.to_str().unwrap(), usda.to_str().unwrap()).expect("to usda");
+        assert!(std::fs::read_to_string(&usda)
+            .unwrap()
+            .starts_with("#usda 1.0"));
+        assert!(convert_layer_file(root.to_str().unwrap(), "x.txt").is_err());
+        let _ = std::fs::remove_file(usdc);
+        let _ = std::fs::remove_file(usda);
     }
 
     #[test]

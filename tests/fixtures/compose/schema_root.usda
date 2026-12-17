@@ -1,0 +1,28 @@
+#usda 1.0
+(
+    doc = "FreeUSD schema registry fixture"
+)
+
+def Xform "World"
+{
+    def Mesh "Ground" (
+        prepend apiSchemas = ["CollectionAPI:lights", "MaterialBindingAPI"]
+    )
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4]
+        custom string note = "authored"
+    }
+
+    def Sphere "Ball"
+    {
+    }
+
+    def Scope "Group"
+    {
+    }
+
+    def "Untyped"
+    {
+    }
+}

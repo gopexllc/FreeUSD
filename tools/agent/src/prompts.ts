@@ -3,7 +3,7 @@
  * Keep in sync with CONTRIBUTING.md and docs/compatibility-claims.md.
  */
 
-export const REPO_AGENT_RULES = `You are working on FreeUSD, a clean-room GPL-3.0-or-later OpenUSD-shaped scene core.
+export const REPO_AGENT_RULES = `You are working on FreeUSD, a clean-room MIT-licensed OpenUSD-shaped scene core.
 
 ## Non-negotiable rules
 

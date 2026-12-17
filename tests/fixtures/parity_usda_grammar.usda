@@ -1,0 +1,130 @@
+#usda 1.0
+(
+    "layer comment"
+    doc = """Multi-line
+layer documentation"""
+    subLayers = [
+        @./sub_a.usda@,
+        @./sub_b.usda@ (offset = 2; scale = 0.5)
+    ]
+    defaultPrim = "World"
+    upAxis = "Z"
+    metersPerUnit = 0.01
+    startTimeCode = 1
+    endTimeCode = 48
+    timeCodesPerSecond = 24
+    customLayerData = {
+        string creator = "freeusd"
+        int[] versions = [1, 2]
+        dictionary nested = {
+            double3 v = (1, 2, 3)
+            string "quoted key" = "x"
+        }
+    }
+    relocates = {
+        </World/Old>: </World/New>
+    }
+)
+
+# comment between statements
+reorder rootPrims = ["World", "Class"]
+
+def Xform "World" (
+    kind = "assembly"
+    references = [
+        @./ref.usda@</Asset> (offset = 10; scale = 2; customData = { int k = 1 }),
+        </Class>
+    ]
+    prepend payload = @./payload.usda@ (offset = 1)
+    inherits = </Class>
+    delete specializes = </Spec>
+    prepend apiSchemas = ["GeomModelAPI", "MaterialBindingAPI"]
+    variantSets = ["shading", "lod"]
+    variants = {
+        string lod = "high"
+        string shading = "red"
+    }
+    instanceable = false
+    hidden = true
+    customData = {
+        bool flag = 1
+        asset tex = @tex/a.png@
+    }
+    assetInfo = {
+        string name = "world"
+    }
+    permission = private
+)
+{
+    custom uniform token purpose = "render" (
+        allowedTokens = ["default", "render", "proxy"]
+        doc = "Purpose"
+    )
+    float3 xformOp:translate = (1, 2, 3)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)] (
+        interpolation = "vertex"
+        elementSize = 1
+    )
+    color3f[] primvars:displayColor = [(0.1, 0.2, 0.3)]
+    half h = 0.1
+    quatf rot = (1, 0, 0, 0)
+    matrix4d xf = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (5, 6, 7, 1) )
+    double speed.timeSamples = {
+        10: 100,
+        0: 0,
+        5: None,
+    }
+    float input
+    float output.connect = </World.input>
+    prepend float multi.connect = [<.input>, </World/Child.out>]
+    string text = "tab\there \"quoted\" \\ done"
+    asset file = @@@weird@name.png@@@
+    int64 big = -9000000000
+    uint64 ubig = 18000000000000000000
+    timecode tc = 3.5
+    opaque op
+    rel material:binding = </World/Looks/Red>
+    prepend rel proxyPrim = [</World/Child>, <Overridden>]
+    custom rel empty = None
+    reorder properties = ["speed", "h"]
+
+    def Mesh "Child" (
+        active = false
+    )
+    {
+        float out = 1
+    }
+
+    over "Overridden"
+    {
+    }
+
+    class "Template"
+    {
+    }
+
+    variantSet "shading" = {
+        "blue" (
+            doc = "Blue variant"
+        ) {
+            color3f tint = (0, 0, 1)
+        }
+        "red" {
+            color3f tint = (1, 0, 0)
+
+            def Scope "InVariant"
+            {
+            }
+        }
+    }
+
+    variantSet "lod" = {
+        "high" {
+        }
+    }
+}
+
+class "Class"
+{
+}

@@ -1,0 +1,185 @@
+/* SPDX-License-Identifier: MIT */
+// Composition engine: arcs and their strength order, layer offsets, value resolution,
+// relationship target mapping, relocation, specifier rules, child ordering and cycles.
+//
+// The scenes in tests/fixtures/compose were written for this project. Every expectation here
+// was also checked against a local OpenUSD build used as a black box (see
+// scripts/compose_openusd_conformance.py --fixtures); no OpenUSD output is stored.
+
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "freeusd/compose/stage.hpp"
+
+#ifndef FREEUSD_TEST_FIXTURES_DIR
+#error "FREEUSD_TEST_FIXTURES_DIR must be set by CMake"
+#endif
+
+using freeusd::compose::ComposedStage;
+using freeusd::usdc::Value;
+
+namespace {
+
+int g_failures = 0;
+
+void Check(bool ok, const std::string& what) {
+  if (!ok) {
+    ++g_failures;
+    std::fprintf(stderr, "FAIL: %s\n", what.c_str());
+  }
+}
+
+std::string Fixture(const char* name) { return std::string(FREEUSD_TEST_FIXTURES_DIR) + "/compose/" + name; }
+
+std::unique_ptr<ComposedStage> Open(const char* name) {
+  std::string err;
+  auto stage = ComposedStage::Open(Fixture(name), {}, &err);
+  Check(stage != nullptr, std::string("open ") + name + ": " + err);
+  return stage;
+}
+
+double Real(const ComposedStage& s, const std::string& attr) {
+  Value v;
+  if (!s.ResolveDefault(attr, &v) || v.reals.empty()) return std::nan("");
+  return v.reals[0];
+}
+
+double At(const ComposedStage& s, const std::string& attr, double t) {
+  Value v;
+  if (!s.ResolveAtTime(attr, t, &v)) return std::nan("");
+  if (!v.reals.empty()) return v.reals[0];
+  if (!v.ints.empty()) return static_cast<double>(v.ints[0]);
+  return std::nan("");
+}
+
+bool Near(double a, double b) { return std::fabs(a - b) < 1e-6; }
+
+template <typename T>
+std::string Join(const std::vector<T>& v) {
+  std::string out;
+  for (const auto& s : v) out += (out.empty() ? "" : ",") + s;
+  return out;
+}
+
+void TestArcs() {
+  auto s = Open("arcs_root.usda");
+  if (!s) return;
+  Check(s->Errors().empty(), "arcs: no composition errors");
+
+  // Local beats inherit, variant, reference, payload and specialize (LIVRPS).
+  Check(Near(Real(*s, "/World.strength"), 1), "arcs: local opinion is strongest");
+  Check(Near(Real(*s, "/World.inheritOnly"), 7), "arcs: inherited value");
+  Check(Near(Real(*s, "/World.refOnly"), 9), "arcs: referenced value");
+  Check(Near(Real(*s, "/World.payloadOnly"), 2), "arcs: payload value");
+  Check(Near(Real(*s, "/World.specOnly"), 1), "arcs: specialized value");
+  Value tint;
+  Check(s->ResolveDefault("/World.tint", &tint) && tint.reals.size() == 3 && Near(tint.reals[0], 1),
+        "arcs: selected variant (red) contributes");
+  Check(s->ResolveVariantSelections("/World")["look"] == "red", "arcs: variant selection");
+
+  // A stronger default beats weaker time samples.
+  Check(Near(At(*s, "/World.defaultWins", 0), 3), "arcs: stronger default beats weaker samples");
+
+  // Sublayer offset 10, scale 2: layer times 0 and 10 land at 10 and 30.
+  const auto t = s->ResolveTimeSamples("/World.fromSub");
+  Check(t.size() == 2 && Near(t[0], 10) && Near(t[1], 30), "arcs: sublayer offset maps sample times");
+  Check(Near(At(*s, "/World.fromSub", 20), 5), "arcs: value at stage time through the offset");
+
+  // Reference offset 5 applies on top of the referencing layer's own (identity) offset.
+  const auto r = s->ResolveTimeSamples("/World.offsetProbe");
+  Check(r.size() == 2 && Near(r[0], 5) && Near(r[1], 6), "arcs: reference offset");
+
+  // Interpolation: floats lerp, ints hold, quaternions slerp.
+  Check(Near(At(*s, "/World.blend", 2.5), 2.5), "arcs: float samples interpolate linearly");
+  Check(Near(At(*s, "/World.steps", 7), 1), "arcs: int samples are held");
+  Value q;
+  Check(s->ResolveAtTime("/World.spin", 5, &q) && q.reals.size() == 4, "arcs: quaternion sample");
+  if (q.reals.size() == 4) {
+    int half = 0;
+    for (double c : q.reals) half += Near(std::fabs(c), std::sqrt(0.5)) ? 1 : 0;
+    Check(half == 2, "arcs: quaternion halfway is a slerp");
+  }
+
+  // Targets inside the referenced prim are mapped; targets outside its scope are dropped.
+  const auto inside = s->ResolveTargets("/World.inside", "targetPaths");
+  Check(Join(inside) == "/World/Child", "arcs: local targets win over referenced ones");
+  Check(Join(s->ResolveTargets("/World.target", "targetPaths")) == "/World/Child",
+        "arcs: inherited relationship target maps into the inheriting prim");
+
+  // reorder nameChildren places the named children where the first of them stood.
+  const auto* world = s->GetPrim("/World");
+  Check(world && Join(world->children) == "Part,Child,Zed,Hidden", "arcs: child order");
+  const auto* hidden = s->GetPrim("/World/Hidden");
+  Check(hidden && !hidden->active && hidden->children.empty(), "arcs: inactive prim has no children");
+  Check(s->GetPrim("/World/Hidden/Gone") == nullptr, "arcs: descendants of inactive prims are not populated");
+
+  // An internal reference sees the referenced prim fully composed, without the sublayer offset
+  // applied twice.
+  const auto it = s->ResolveTimeSamples("/Internal.fromSub");
+  Check(it.size() == 2 && Near(it[0], 10) && Near(it[1], 30), "arcs: internal reference keeps offsets once");
+  const auto so = s->ResolveTimeSamples("/SubOnly.t");
+  Check(so.size() == 2 && Near(so[0], 11) && Near(so[1], 19),
+        "arcs: internal reference in a sublayer uses only its own offset");
+
+  Check(s->ResolveSpecifier("/Base") == 2 && s->ResolveSpecifier("/World") == 0, "arcs: specifiers");
+}
+
+void TestRelocate() {
+  auto s = Open("relocate_root.usda");
+  if (!s) return;
+  const auto* c = s->GetPrim("/Char");
+  Check(c && Join(c->children) == "Rig,Arm", "relocate: relocated prim moves to its new parent");
+  const auto* rig = s->GetPrim("/Char/Rig");
+  Check(rig && Join(rig->children) == "Leg", "relocate: source no longer under its old parent");
+  Check(Near(Real(*s, "/Char/Arm.length"), 3), "relocate: opinions at the new path are strongest");
+  Check(Near(Real(*s, "/Char/Arm.width"), 2), "relocate: opinions from the old path come along");
+  Check(Join(s->ResolveTargets("/Char/Arm.parent", "targetPaths")) == "/Char/Rig",
+        "relocate: targets outside the moved subtree keep their paths");
+  Check(Join(s->ResolveTargets("/Char/Rig/Leg.arm", "targetPaths")) == "/Char/Arm,/Char/Arm.length",
+        "relocate: targets into the moved subtree follow it");
+}
+
+void TestSpecifier() {
+  auto s = Open("specifier_root.usda");
+  if (!s) return;
+  Check(s->ResolveSpecifier("/OnlyClass") == 2, "specifier: class");
+  Check(s->ResolveSpecifier("/FromClass") == 0, "specifier: def is not overridden by an inherited class");
+  Check(s->ResolveSpecifier("/OverOnly") == 1, "specifier: only overs");
+  Check(s->ResolveSpecifier("/OverOnRef") == 0, "specifier: over on a referenced def is def");
+  Check(s->ResolveSpecifier("/ClassOnRef") == 2, "specifier: local class beats referenced def");
+  Check(s->ResolveSpecifier("/OverOnRef/Inner") == 2, "specifier: class from the referenced asset");
+}
+
+void TestOrder() {
+  auto s = Open("order_root.usda");
+  if (!s) return;
+  const auto* x = s->GetPrim("/X");
+  Check(x && Join(x->children) == "A,D,B,C", "order: reorder keeps unnamed children in place");
+}
+
+void TestCycles() {
+  auto s = Open("cycle_root.usda");
+  if (!s) return;
+  Check(!s->Errors().empty(), "cycles: reported as errors");
+  Check(s->GetPrim("/A/B") != nullptr && s->GetPrim("/Loop1") != nullptr, "cycles: composition still completes");
+  const auto* l1 = s->GetPrim("/Loop1");
+  Check(l1 && l1->children.empty(), "cycles: no namespace is invented");
+}
+
+}  // namespace
+
+int main() {
+  TestArcs();
+  TestRelocate();
+  TestSpecifier();
+  TestOrder();
+  TestCycles();
+  if (g_failures) {
+    std::fprintf(stderr, "%d failure(s)\n", g_failures);
+    return 1;
+  }
+  std::printf("compose stage tests passed\n");
+  return 0;
+}

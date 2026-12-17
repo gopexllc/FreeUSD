@@ -79,6 +79,38 @@ if(FREEUSD_BUILD_TESTS)
   target_compile_definitions(
     freeusd_usdc_fieldsets_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
 
+  add_executable(freeusd_usdc_crate_test tests/usdc_crate_test.cpp)
+  target_link_libraries(freeusd_usdc_crate_test PRIVATE freeusd::usdc)
+  target_include_directories(freeusd_usdc_crate_test PRIVATE "${CMAKE_SOURCE_DIR}/src/usdc")
+  target_compile_definitions(
+    freeusd_usdc_crate_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+
+  add_executable(freeusd_usdc_stage_test tests/usdc_stage_test.cpp)
+  target_link_libraries(freeusd_usdc_stage_test PRIVATE freeusd::usd freeusd::usdGeom freeusd::usdc)
+  target_compile_definitions(
+    freeusd_usdc_stage_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+
+  add_executable(freeusd_usda_import_test tests/usda_import_test.cpp)
+  target_link_libraries(freeusd_usda_import_test PRIVATE freeusd::usdc)
+  target_compile_definitions(
+    freeusd_usda_import_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+
+  add_executable(freeusd_compose_stage_test tests/compose_stage_test.cpp)
+  target_link_libraries(freeusd_compose_stage_test PRIVATE freeusd::compose)
+  target_compile_definitions(
+    freeusd_compose_stage_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+
+  add_executable(freeusd_schema_registry_test tests/schema_registry_test.cpp)
+  target_link_libraries(freeusd_schema_registry_test PRIVATE freeusd::compose)
+  target_compile_definitions(
+    freeusd_schema_registry_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+
+  add_executable(freeusd_usdz_package_test tests/usdz_package_test.cpp)
+  target_link_libraries(freeusd_usdz_package_test PRIVATE freeusd::usd freeusd::usdz)
+  target_compile_definitions(
+    freeusd_usdz_package_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\""
+    "FREEUSD_TEST_BINARY_DIR=\"${CMAKE_BINARY_DIR}\"")
+
   add_executable(freeusd_usdc_values_test tests/usdc_values_test.cpp)
   target_link_libraries(freeusd_usdc_values_test PRIVATE freeusd::usd)
   target_compile_definitions(
@@ -261,6 +293,12 @@ if(FREEUSD_BUILD_TESTS)
   add_test(NAME freeusd_usdc_specs_test COMMAND freeusd_usdc_specs_test)
   add_test(NAME freeusd_usdc_fieldsets_test COMMAND freeusd_usdc_fieldsets_test)
   add_test(NAME freeusd_usdc_values_test COMMAND freeusd_usdc_values_test)
+  add_test(NAME freeusd_usdc_crate_test COMMAND freeusd_usdc_crate_test)
+  add_test(NAME freeusd_usdc_stage_test COMMAND freeusd_usdc_stage_test)
+  add_test(NAME freeusd_usdz_package_test COMMAND freeusd_usdz_package_test)
+  add_test(NAME freeusd_usda_import_test COMMAND freeusd_usda_import_test)
+  add_test(NAME freeusd_compose_stage_test COMMAND freeusd_compose_stage_test)
+  add_test(NAME freeusd_schema_registry_test COMMAND freeusd_schema_registry_test)
   add_test(NAME freeusd_usd_geom_mesh_test COMMAND freeusd_usd_geom_mesh_test)
   add_test(NAME freeusd_usd_geom_boundable_mesh_test COMMAND freeusd_usd_geom_boundable_mesh_test)
   add_test(NAME freeusd_usd_skel_smoke_test COMMAND freeusd_usd_skel_smoke_test)
@@ -316,6 +354,14 @@ if(FREEUSD_BUILD_TESTS)
       freeusd_c_usd_cross_language PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
     set_target_properties(freeusd_c_usd_cross_language PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON LINKER_LANGUAGE CXX)
     add_test(NAME freeusd_c_usd_cross_language COMMAND freeusd_c_usd_cross_language)
+
+    add_executable(freeusd_c_compose_contract tests/c_compose_contract.c)
+    target_include_directories(freeusd_c_compose_contract PRIVATE "${PROJECT_SOURCE_DIR}/include")
+    target_link_libraries(freeusd_c_compose_contract PRIVATE freeusd::c)
+    target_compile_definitions(
+      freeusd_c_compose_contract PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+    set_target_properties(freeusd_c_compose_contract PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON LINKER_LANGUAGE CXX)
+    add_test(NAME freeusd_c_compose_contract COMMAND freeusd_c_compose_contract)
 
     add_executable(freeusd_c_stage_composition_arcs tests/c_stage_composition_arcs.c)
     target_include_directories(freeusd_c_stage_composition_arcs PRIVATE "${PROJECT_SOURCE_DIR}/include")
@@ -482,6 +528,9 @@ if(FREEUSD_BUILD_TESTS)
     freeusd_usdc_specs_test
     freeusd_usdc_fieldsets_test
     freeusd_usdc_values_test
+    freeusd_usdc_crate_test
+    freeusd_usdc_stage_test
+    freeusd_usdz_package_test
     freeusd_usd_geom_mesh_test
     freeusd_usd_geom_boundable_mesh_test
     freeusd_usd_lux_sphere_light_test
@@ -525,6 +574,7 @@ if(FREEUSD_BUILD_TESTS)
       _freeusd_assert_enabled_test_targets
       freeusd_c_smoke_test
       freeusd_c_usd_cross_language
+      freeusd_c_compose_contract
       freeusd_c_stage_composition_arcs
       freeusd_c_stage_open_from_file
       freeusd_c_stage_relocate
@@ -675,6 +725,9 @@ set(
   freeusd_sdf
   freeusd_io
   freeusd_pcp
+  freeusd_usdc
+  freeusd_usdz
+  freeusd_compose
   freeusd_usd
   freeusd_usdUtils
   freeusd_usdGeom
@@ -751,7 +804,7 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/freeusd.pc" DESTINATION "${CMAKE_INST
 # Binary archives (run from build dir after configure: cpack [-G TGZ]).
 set(CPACK_PACKAGE_NAME "FreeUSD")
 set(CPACK_PACKAGE_VENDOR "FreeUSD")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "GPL-3.0-or-later USD-shaped scene libraries (clean-room)")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "MIT-licensed USD-shaped scene libraries (clean-room)")
 set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_LIST_DIR}/LICENSE")
 set(CPACK_RESOURCE_FILE_README "${CMAKE_CURRENT_LIST_DIR}/README.md")

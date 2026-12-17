@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Weekly parity report: one Markdown page with every parity measurement FreeUSD has.
+
+Runs, against an existing build:
+  - the C++ / C / Python test suite (ctest),
+  - the roadmap status counts (docs/parity-roadmap.md, core track),
+  - the legacy-vs-engine differential (freeusd_stagediff on tests/fixtures/*.usda),
+  - and, when an OpenUSD oracle interpreter is given (--oracle), the black-box conformance
+    scripts: crate read/write (usdc), composition fixtures and random scenes, schema registry.
+
+OpenUSD (PyPI `usd-core`) runs only as an external program; nothing it produces is written to
+the report except pass/fail counts.
+
+The random-scene window moves every week (ISO week number * --seeds), so successive reports
+cover new scenes; seeds 0..--seeds are always included as the stable baseline.
+
+Usage:
+    python3 scripts/parity_report.py [--build build] [--oracle /tmp/oracle/bin/python]
+                                     [--seeds 100] [--out report.md]
+Exit status is 0 when every check ran; the report itself records failures.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import glob
+import os
+import re
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def run(cmd: list[str], timeout: int = 3600, cwd: str = ROOT) -> tuple[int, str]:
+    try:
+        r = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        return -1, "timed out"
+    except OSError as e:
+        return -1, str(e)
+
+
+def last_match(pattern: str, text: str) -> str | None:
+    found = re.findall(pattern, text, re.MULTILINE)
+    return found[-1] if found else None
+
+
+def ctest(build: str) -> tuple[str, list[str]]:
+    _, out = run(["ctest", "--test-dir", build, "--output-on-failure"], timeout=3600)
+    summary = last_match(r"^\d+% tests passed, \d+ tests failed out of \d+", out) or "ctest did not finish"
+    failed = re.findall(r"^\s*\d+ - (\S+) \(", out, re.MULTILINE)
+    return summary, failed
+
+
+def roadmap_counts() -> dict[str, int]:
+    text = open(os.path.join(ROOT, "docs", "parity-roadmap.md"), encoding="utf-8").read()
+    # Core track table: rows "| Area | Item | Status |".
+    counts: dict[str, int] = {}
+    in_core = False
+    for line in text.splitlines():
+        if line.startswith("| Area | Item | Status |"):
+            in_core = True
+            continue
+        if in_core and not line.startswith("|"):
+            break
+        if in_core and not line.startswith("| ---"):
+            status = line.rstrip(" |").split("|")[-1].strip()
+            word = re.match(r"(implemented|partial|missing|planned|resolved)", status)
+            key = word.group(1) if word else "other"
+            counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def stagediff(build: str) -> str:
+    tool = os.path.join(build, "src", "freeusd_stagediff")
+    files = sorted(glob.glob(os.path.join(ROOT, "tests", "fixtures", "*.usda")))
+    _, out = run([tool] + files, timeout=600)
+    agree = len(re.findall(r"mismatches=0$", out, re.MULTILINE))
+    differ = len(re.findall(r"mismatches=[1-9]", out))
+    unopened = len(re.findall(r"open failed", out))
+    return f"{agree} agree, {differ} differ, {unopened} not opened by both"
+
+
+def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
+    rows = []
+    src = os.path.join(build, "src")
+    _, out = run([oracle, "-I", "scripts/usdc_openusd_conformance.py", os.path.join(src, "freeusd_usdcdump")])
+    cases = re.findall(r"^\S+: read (\w+), write (\w+), usda (\w+)", out, re.MULTILINE)
+    ok = sum(1 for c in cases if all(x == "OK" for x in c))
+    rows.append(("USDC read/write/USDA vs OpenUSD", f"{ok}/{len(cases)} cases"))
+    rows.append(("USDA corpus vs OpenUSD", last_match(r"^corpus: (.*)$", out) or "did not finish"))
+
+    dump = os.path.join(src, "freeusd_composedump")
+    _, out = run([oracle, "-I", "scripts/compose_openusd_conformance.py", dump, "--fixtures", "tests/fixtures/compose"])
+    rows.append(("Composition fixtures vs OpenUSD", last_match(r"^fixtures: (.*)$", out) or "did not finish"))
+    _, out = run([oracle, "-I", "scripts/compose_openusd_conformance.py", dump, "--seeds", str(seeds)], timeout=7200)
+    rows.append((f"Random scenes, seeds 0-{seeds - 1}", last_match(r"^compose: (.*)$", out) or "did not finish"))
+    week = datetime.date.today().isocalendar()[1]
+    first = week * seeds
+    _, out = run([oracle, "-I", "scripts/compose_openusd_conformance.py", dump, "--seeds", str(seeds), "--first", str(first)], timeout=7200)
+    rows.append((f"Random scenes, seeds {first}-{first + seeds - 1} (this week's window)",
+                 last_match(r"^compose: (.*)$", out) or "did not finish"))
+    failing = re.findall(r"^seed (\d+): ", out, re.MULTILINE)
+    if failing:
+        rows.append(("Failing seeds this week", ", ".join(failing[:30])))
+
+    _, out = run([oracle, "-I", "scripts/schema_openusd_conformance.py", dump])
+    rows.append(("Schema registry vs OpenUSD", last_match(r"^schemas: (.*)$", out) or "did not finish"))
+    return rows
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--build", default="build")
+    ap.add_argument("--oracle", help="Python interpreter with usd-core installed (optional)")
+    ap.add_argument("--seeds", type=int, default=100)
+    ap.add_argument("--out", help="write the report here instead of stdout")
+    args = ap.parse_args()
+    build = os.path.join(ROOT, args.build) if not os.path.isabs(args.build) else args.build
+
+    _, rev = run(["git", "rev-parse", "--short", "HEAD"])
+    lines = [f"# FreeUSD parity report, {datetime.date.today().isoformat()}", "",
+             f"Commit `{rev.strip()}`. Targets: AOUSD Core Specification 1.0 and OpenUSD v26.11 schemas "
+             "(see docs/parity-roadmap.md).", "", "| Check | Result |", "| --- | --- |"]
+    summary, failed = ctest(build)
+    lines.append(f"| Test suite (ctest: C++, C ABI, Python, install) | {summary} |")
+    counts = roadmap_counts()
+    lines.append("| Core roadmap items | " + ", ".join(f"{v} {k}" for k, v in sorted(counts.items())) + " |")
+    lines.append(f"| Legacy stage vs engine (tests/fixtures) | {stagediff(build)} |")
+    if args.oracle:
+        for name, result in oracle_checks(build, args.oracle, args.seeds):
+            lines.append(f"| {name} | {result} |")
+    else:
+        lines.append("| OpenUSD black-box checks | skipped (no --oracle) |")
+    if failed:
+        lines += ["", "Failing tests: " + ", ".join(failed)]
+    text = "\n".join(lines) + "\n"
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            f.write(text)
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

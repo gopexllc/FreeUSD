@@ -314,3 +314,28 @@ int freeusd_stage_read_openvdb_asset_info(
     double time,
     char** out_file_path_utf8,
     char** out_field_name_utf8);
+
+// Spec-driven composition engine (freeusd::compose) and format conversion.
+struct FreeusdComposedStage;
+
+void freeusd_path_list_free(char** paths, size_t count);
+FreeusdComposedStage* freeusd_composed_stage_open_utf8(const(char)* root_path_utf8, int load_payloads);
+void freeusd_composed_stage_free(FreeusdComposedStage* stage);
+char* freeusd_composed_stage_to_json_utf8(const(FreeusdComposedStage)* stage);
+size_t freeusd_composed_stage_error_count(const(FreeusdComposedStage)* stage);
+char* freeusd_composed_stage_error_utf8(const(FreeusdComposedStage)* stage, size_t index);
+int freeusd_composed_stage_prim_paths_utf8(const(FreeusdComposedStage)* stage, char*** out_paths, size_t* out_count);
+int freeusd_composed_stage_specifier(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8);
+char* freeusd_composed_stage_value_at_time_json_utf8(const(FreeusdComposedStage)* stage,
+    const(char)* attr_path_utf8, double time);
+int freeusd_layer_convert_file_utf8(const(char)* in_path_utf8, const(char)* out_path_utf8);
+enum uint FREEUSD_COMPOSE_JSON_SCHEMA = 1;
+char* freeusd_composed_stage_to_json_ex_utf8(const(FreeusdComposedStage)* stage, uint flags);
+int freeusd_composed_stage_is_a(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
+    const(char)* schema_name_utf8);
+int freeusd_composed_stage_has_api(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
+    const(char)* api_name_utf8);
+char* freeusd_composed_stage_value_or_fallback_json_utf8(const(FreeusdComposedStage)* stage,
+    const(char)* attr_path_utf8, double time);
+const(char)* freeusd_schema_registry_version();
+char* freeusd_schema_registry_json_utf8();

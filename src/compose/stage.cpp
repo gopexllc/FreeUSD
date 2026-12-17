@@ -1,0 +1,1589 @@
+/* SPDX-License-Identifier: MIT */
+// Spec-driven composition engine (clean-room; written from AOUSD Core Specification 1.0
+// chapters 10 to 12 and observed behavior, never from another implementation's source).
+
+#include "freeusd/compose/stage.hpp"
+#include "freeusd/compose/schemaRegistry.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <functional>
+#include <set>
+#include <sstream>
+
+#include "freeusd/usdc/usdaImport.hpp"
+#include "freeusd/usdz/package.hpp"
+
+namespace freeusd::compose {
+
+using freeusd::usdc::Dictionary;
+using freeusd::usdc::ListOp;
+using freeusd::usdc::Reference;
+using freeusd::usdc::Spec;
+using freeusd::usdc::SpecForm;
+using freeusd::usdc::ValueType;
+
+const char* ArcTypeName(ArcType t) noexcept {
+  switch (t) {
+    case ArcType::Root: return "root";
+    case ArcType::Inherit: return "inherit";
+    case ArcType::Variant: return "variant";
+    case ArcType::Relocate: return "relocate";
+    case ArcType::Reference: return "reference";
+    case ArcType::Payload: return "payload";
+    case ArcType::Specialize: return "specialize";
+  }
+  return "?";
+}
+
+// ---- paths ------------------------------------------------------------------------------------
+
+namespace {
+
+// Parent of a prim path; variant selections count as their own element.
+std::string ParentPath(const std::string& p) {
+  if (p == "/" || p.empty()) return std::string();
+  if (p.back() == '}') {
+    const std::size_t open = p.rfind('{');
+    return open == std::string::npos ? std::string() : p.substr(0, open);
+  }
+  const std::size_t slash = p.rfind('/');
+  const std::size_t brace = p.rfind('}');
+  if (brace != std::string::npos && (slash == std::string::npos || brace > slash)) return p.substr(0, brace + 1);
+  if (slash == std::string::npos) return std::string();
+  return slash == 0 ? "/" : p.substr(0, slash);
+}
+
+std::string LastElement(const std::string& p) {
+  const std::string parent = ParentPath(p);
+  if (parent.empty()) return p;
+  std::string rest = p.substr(parent.size());
+  if (!rest.empty() && rest[0] == '/') rest.erase(0, 1);
+  return rest;
+}
+
+std::string ChildPath(const std::string& parent, const std::string& name) {
+  if (!name.empty() && name[0] == '{') return parent + name;
+  if (parent == "/" || (!parent.empty() && parent.back() == '}')) return parent + name;
+  return parent + "/" + name;
+}
+
+// Number of prim name elements (variant selections do not count).
+int Depth(const std::string& p) {
+  if (p == "/") return 0;
+  int d = 0;
+  bool in_brace = false;
+  bool at_start = true;
+  for (char c : p) {
+    if (c == '{') in_brace = true;
+    else if (c == '}') {
+      in_brace = false;
+      at_start = true;
+    } else if (c == '/') at_start = true;
+    else if (!in_brace && at_start) {
+      ++d;
+      at_start = false;
+    }
+  }
+  return d;
+}
+
+bool HasPrefix(const std::string& p, const std::string& prefix) {
+  if (prefix == "/") return !p.empty() && p[0] == '/';
+  if (p.size() < prefix.size() || p.compare(0, prefix.size(), prefix) != 0) return false;
+  if (p.size() == prefix.size()) return true;
+  const char c = p[prefix.size()];
+  return c == '/' || c == '.' || c == '{' || c == '[';
+}
+
+std::string ReplacePrefix(const std::string& p, const std::string& from, const std::string& to) {
+  if (from == "/") {
+    if (to == "/") return p;
+    return p == "/" ? to : to + p;
+  }
+  const std::string rest = p.substr(from.size());
+  if (to == "/") return rest.empty() ? "/" : (rest[0] == '/' ? rest : "/" + rest);
+  return to + rest;
+}
+
+// Apply the longest matching (source -> target) pair; empty when none matches.
+std::string MapThrough(const std::vector<std::pair<std::string, std::string>>& pairs, const std::string& p) {
+  const std::pair<std::string, std::string>* best = nullptr;
+  for (const auto& pr : pairs) {
+    if (HasPrefix(p, pr.first) && (!best || pr.first.size() > best->first.size())) best = &pr;
+  }
+  if (!best) return std::string();
+  // The result must not fall inside a deeper target of another pair: that region belongs to
+  // that pair (so the mapping stays one-to-one and invertible).
+  const std::string r = ReplacePrefix(p, best->first, best->second);
+  for (const auto& pr : pairs) {
+    if (&pr != best && pr.second.size() > best->second.size() && HasPrefix(r, pr.second)) return std::string();
+  }
+  return r;
+}
+
+std::string StripVariants(const std::string& p) {
+  std::string out;
+  bool in_brace = false;
+  for (std::size_t i = 0; i < p.size(); ++i) {
+    const char c = p[i];
+    if (c == '{') {
+      in_brace = true;
+      continue;
+    }
+    if (c == '}') {
+      in_brace = false;
+      // "/A{v=x}B" -> "/A/B"
+      if (i + 1 < p.size() && p[i + 1] != '/' && p[i + 1] != '.' && p[i + 1] != '{') out += '/';
+      continue;
+    }
+    if (!in_brace) out += c;
+  }
+  return out.empty() ? "/" : out;
+}
+
+bool ReadFile(const std::string& path, std::vector<std::uint8_t>* out) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) return false;
+  out->assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+  return true;
+}
+
+std::string Normalize(const std::string& path) {
+  // Collapse "." and ".." segments in a '/'-separated file path.
+  const bool abs = !path.empty() && path[0] == '/';
+  std::vector<std::string> parts;
+  std::string cur;
+  for (std::size_t i = 0; i <= path.size(); ++i) {
+    if (i == path.size() || path[i] == '/') {
+      if (cur == "..") {
+        if (!parts.empty() && parts.back() != "..") parts.pop_back();
+        else if (!abs) parts.push_back("..");
+      } else if (!cur.empty() && cur != ".") {
+        parts.push_back(cur);
+      }
+      cur.clear();
+    } else {
+      cur += path[i];
+    }
+  }
+  std::string out = abs ? "/" : "";
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    if (i) out += "/";
+    out += parts[i];
+  }
+  return out.empty() ? (abs ? "/" : ".") : out;
+}
+
+// "pkg.usdz[inner/a.usda]" -> ("pkg.usdz", "inner/a.usda"); no brackets -> (path, "").
+std::pair<std::string, std::string> SplitPackage(const std::string& id) {
+  if (id.empty() || id.back() != ']') return {id, std::string()};
+  const std::size_t open = id.find('[');
+  if (open == std::string::npos) return {id, std::string()};
+  return {id.substr(0, open), id.substr(open + 1, id.size() - open - 2)};
+}
+
+}  // namespace
+
+// ---- layers -----------------------------------------------------------------------------------
+
+Layer::Layer(std::string identifier, LayerData data) : identifier_(std::move(identifier)), data_(std::move(data)) {
+  for (std::size_t i = 0; i < data_.specs.size(); ++i) index_[data_.specs[i].path] = i;
+}
+
+const Spec* Layer::FindSpec(const std::string& path) const noexcept {
+  auto it = index_.find(path);
+  return it == index_.end() ? nullptr : &data_.specs[it->second];
+}
+
+const Value* Layer::FindField(const std::string& path, const std::string& field) const noexcept {
+  const Spec* s = FindSpec(path);
+  return s ? s->FindField(field) : nullptr;
+}
+
+void LayerCache::Add(const std::string& identifier, LayerData data) {
+  layers_[identifier] = std::make_shared<const Layer>(identifier, std::move(data));
+}
+
+std::string LayerCache::Resolve(const std::string& asset_path, const std::string& anchor) {
+  if (asset_path.empty()) return std::string();
+  if (asset_path.find("://") != std::string::npos || asset_path[0] == '/') return Normalize(asset_path);
+  if (asset_path.size() > 2 && asset_path[1] == ':') return asset_path;  // drive letter
+  const auto [anchor_file, anchor_inner] = SplitPackage(anchor);
+  if (!anchor_inner.empty()) {
+    // Inside a package: resolve against the inner layer's directory.
+    const std::size_t slash = anchor_inner.rfind('/');
+    const std::string dir = slash == std::string::npos ? std::string() : anchor_inner.substr(0, slash + 1);
+    std::string inner = Normalize(dir + asset_path);
+    if (inner.compare(0, 2, "./") == 0) inner = inner.substr(2);
+    return anchor_file + "[" + inner + "]";
+  }
+  const std::size_t slash = anchor.rfind('/');
+  const std::string dir = slash == std::string::npos ? std::string() : anchor.substr(0, slash + 1);
+  return Normalize(dir + asset_path);
+}
+
+std::shared_ptr<const Layer> LayerCache::Open(const std::string& asset_path, const std::string& anchor,
+                                              std::string* err) {
+  if (layers_.count(asset_path)) return layers_[asset_path];
+  const std::string id = Resolve(asset_path, anchor);
+  auto it = layers_.find(id);
+  if (it != layers_.end()) return it->second;
+  auto failed = failures_.find(id);
+  if (failed != failures_.end()) {
+    if (err) *err = failed->second;
+    return nullptr;
+  }
+  auto fail = [&](const std::string& why) -> std::shared_ptr<const Layer> {
+    failures_[id] = why;
+    if (err) *err = why;
+    return nullptr;
+  };
+  const auto [file, inner] = SplitPackage(id);
+  std::vector<std::uint8_t> bytes;
+  if (!ReadFile(file, &bytes)) return fail("cannot open @" + id + "@");
+  if (freeusd::usdz::Package::LooksLikePackage(bytes.data(), bytes.size())) {
+    freeusd::usdz::Package pkg;
+    std::string perr;
+    if (!pkg.Open(bytes.data(), bytes.size(), &perr)) return fail(id + ": " + perr);
+    const freeusd::usdz::Entry* e = inner.empty() ? pkg.RootLayer() : pkg.Find(inner);
+    if (!e) return fail(id + ": no such package entry");
+    bytes = pkg.Read(*e);
+    if (inner.empty()) {
+      // Name the root layer by its entry so that relative paths resolve inside the package.
+      const std::string inner_id = file + "[" + e->name + "]";
+      auto layer = Open(inner_id, std::string(), err);
+      if (layer) layers_[id] = layer;
+      return layer;
+    }
+  }
+  LayerData data;
+  std::string rerr;
+  if (freeusd::usdc::LooksLikeCrate(bytes.data(), bytes.size())) {
+    if (!freeusd::usdc::ReadCrate(bytes.data(), bytes.size(), &data, &rerr)) return fail(id + ": " + rerr);
+  } else {
+    freeusd::usdc::UsdaImportError e;
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    if (!freeusd::usdc::ImportUsda(text, &data, &e)) {
+      return fail(id + ":" + std::to_string(e.line) + ":" + std::to_string(e.column) + ": " + e.message);
+    }
+  }
+  auto layer = std::make_shared<const Layer>(id, std::move(data));
+  layers_[id] = layer;
+  return layer;
+}
+
+// ---- list ops -----------------------------------------------------------------------------------
+
+namespace {
+
+template <typename T>
+struct Tagged {
+  T item;
+  int origin;  // layer index within the stack that authored the item
+};
+
+template <typename T, typename Eq>
+void ApplyList(std::vector<Tagged<T>>* cur, const ListOp& op, const std::vector<T>& expl, const std::vector<T>& add,
+               const std::vector<T>& pre, const std::vector<T>& app, const std::vector<T>& del, const std::vector<T>& ord,
+               int origin, Eq eq) {
+  auto find = [&](const T& x) {
+    return std::find_if(cur->begin(), cur->end(), [&](const Tagged<T>& t) { return eq(t.item, x); });
+  };
+  if (op.IsExplicit()) {
+    cur->clear();
+    for (const T& x : expl) {
+      if (find(x) == cur->end()) cur->push_back({x, origin});
+    }
+    return;
+  }
+  for (const T& x : del) {
+    auto it = find(x);
+    if (it != cur->end()) cur->erase(it);
+  }
+  for (const T& x : add) {
+    if (find(x) == cur->end()) cur->push_back({x, origin});
+  }
+  if (!pre.empty()) {
+    std::vector<Tagged<T>> front;
+    for (const T& x : pre) {
+      auto it = find(x);
+      if (it != cur->end()) cur->erase(it);
+      if (std::none_of(front.begin(), front.end(), [&](const Tagged<T>& t) { return eq(t.item, x); })) front.push_back({x, origin});
+    }
+    cur->insert(cur->begin(), front.begin(), front.end());
+  }
+  for (const T& x : app) {
+    auto it = find(x);
+    if (it != cur->end()) cur->erase(it);
+    cur->push_back({x, origin});
+  }
+  if (!ord.empty()) {
+    std::vector<Tagged<T>> ordered;
+    for (const T& x : ord) {
+      auto it = find(x);
+      if (it != cur->end()) {
+        ordered.push_back(*it);
+        cur->erase(it);
+      }
+    }
+    // Items not named keep their relative order after the ordered ones' first position.
+    ordered.insert(ordered.end(), cur->begin(), cur->end());
+    *cur = std::move(ordered);
+  }
+}
+
+bool RefEq(const Reference& a, const Reference& b) {
+  return a.asset_path == b.asset_path && a.prim_path == b.prim_path && a.layer_offset.offset == b.layer_offset.offset &&
+         a.layer_offset.scale == b.layer_offset.scale;
+}
+
+// Items of one list of a list op as strings (paths, tokens, strings) or references.
+const std::vector<std::string>& Strs(const Value& v) { return v.strings; }
+const std::vector<Reference>& Refs(const Value& v) { return v.references; }
+
+void ApplyStringListOp(std::vector<Tagged<std::string>>* cur, const Value& v, int origin) {
+  if (!v.list_op) {
+    // A plain vector value acts as an explicit list.
+    if (!v.strings.empty() || v.type == ValueType::TokenVector || v.type == ValueType::StringVector ||
+        v.type == ValueType::PathVector || v.is_array) {
+      cur->clear();
+      for (const auto& s : v.strings) cur->push_back({s, origin});
+    }
+    return;
+  }
+  const ListOp& op = *v.list_op;
+  auto get = [&](std::uint8_t bit, const Value& items) -> std::vector<std::string> {
+    return (op.header & bit) ? Strs(items) : std::vector<std::string>();
+  };
+  ApplyList<std::string>(cur, op, get(ListOp::kHasExplicitItems, op.explicit_items), get(ListOp::kHasAddedItems, op.added_items),
+                         get(ListOp::kHasPrependedItems, op.prepended_items), get(ListOp::kHasAppendedItems, op.appended_items),
+                         get(ListOp::kHasDeletedItems, op.deleted_items), get(ListOp::kHasOrderedItems, op.ordered_items), origin,
+                         [](const std::string& a, const std::string& b) { return a == b; });
+}
+
+void ApplyRefListOp(std::vector<Tagged<Reference>>* cur, const Value& v, int origin) {
+  if (v.type == ValueType::Payload) {
+    cur->clear();
+    for (const auto& r : v.references) cur->push_back({r, origin});
+    return;
+  }
+  if (!v.list_op) return;
+  const ListOp& op = *v.list_op;
+  auto get = [&](std::uint8_t bit, const Value& items) -> std::vector<Reference> {
+    return (op.header & bit) ? Refs(items) : std::vector<Reference>();
+  };
+  ApplyList<Reference>(cur, op, get(ListOp::kHasExplicitItems, op.explicit_items), get(ListOp::kHasAddedItems, op.added_items),
+                       get(ListOp::kHasPrependedItems, op.prepended_items), get(ListOp::kHasAppendedItems, op.appended_items),
+                       get(ListOp::kHasDeletedItems, op.deleted_items), get(ListOp::kHasOrderedItems, op.ordered_items), origin, RefEq);
+}
+
+int ArcRank(ArcType t) {
+  switch (t) {
+    case ArcType::Root: return 0;
+    case ArcType::Inherit: return 1;
+    case ArcType::Variant: return 2;
+    case ArcType::Relocate: return 3;
+    case ArcType::Reference: return 4;
+    case ArcType::Payload: return 5;
+    case ArcType::Specialize: return 6;
+  }
+  return 7;
+}
+
+}  // namespace
+
+// ---- the engine -----------------------------------------------------------------------------------
+
+struct ComposedStage::Impl {
+  ComposedStage* stage = nullptr;
+  std::shared_ptr<LayerCache> cache;
+  StageOptions options;
+  std::map<std::string, std::unique_ptr<LayerStack>> stacks;
+  std::map<std::string, std::unique_ptr<PrimIndex>> indexes;
+  std::set<std::string> in_progress;
+  std::vector<std::string>* errors = nullptr;
+
+  void Error(const std::string& e) {
+    if (errors && std::find(errors->begin(), errors->end(), e) == errors->end()) errors->push_back(e);
+  }
+
+  // ---- layer stacks ----
+
+  const LayerStack* StackFor(const std::shared_ptr<const Layer>& root) {
+    auto it = stacks.find(root->Identifier());
+    if (it != stacks.end()) return it->second.get();
+    auto st = std::make_unique<LayerStack>();
+    st->root_identifier = root->Identifier();
+    std::vector<std::string> chain;
+    AddLayer(st.get(), root, LayerOffset{}, &chain);
+    for (const auto& e : st->layers) {
+      const Value* rel = e.layer->FindField("/", "layerRelocates");
+      if (!rel) continue;
+      for (std::size_t i = 0; i + 1 < rel->strings.size(); i += 2) {
+        const std::string& from = rel->strings[i];
+        const std::string& to = rel->strings[i + 1];
+        if (from == to || Depth(from) < 1 || Depth(to) < 1 || HasPrefix(to, from) || HasPrefix(from, to)) {
+          Error("invalid relocate <" + from + "> -> <" + to + "> in @" + e.layer->Identifier() + "@");
+          continue;
+        }
+        if (st->relocates.count(from) || st->relocates_by_target.count(to)) continue;  // stronger layer wins
+        st->relocates[from] = to;
+        st->relocates_by_target[to] = from;
+      }
+    }
+    const LayerStack* out = st.get();
+    stacks[root->Identifier()] = std::move(st);
+    return out;
+  }
+
+  void AddLayer(LayerStack* st, const std::shared_ptr<const Layer>& layer, LayerOffset offset, std::vector<std::string>* chain) {
+    st->layers.push_back({layer, offset});
+    chain->push_back(layer->Identifier());
+    const Value* subs = layer->FindField("/", "subLayers");
+    const Value* offs = layer->FindField("/", "subLayerOffsets");
+    if (subs) {
+      for (std::size_t i = 0; i < subs->strings.size(); ++i) {
+        std::string err;
+        auto sub = cache->Open(subs->strings[i], layer->Identifier(), &err);
+        if (!sub) {
+          Error("sublayer @" + subs->strings[i] + "@ of @" + layer->Identifier() + "@: " + err);
+          continue;
+        }
+        if (std::find(chain->begin(), chain->end(), sub->Identifier()) != chain->end()) {
+          Error("sublayer cycle at @" + sub->Identifier() + "@");
+          continue;
+        }
+        LayerOffset lo;
+        if (offs && i < offs->layer_offsets.size()) {
+          lo.offset = offs->layer_offsets[i].offset;
+          lo.scale = offs->layer_offsets[i].scale;
+          if (lo.scale <= 0) {
+            Error("sublayer offset with non-positive scale in @" + layer->Identifier() + "@");
+            lo = LayerOffset{};
+          }
+        }
+        AddLayer(st, sub, offset.Compose(lo), chain);
+      }
+    }
+    chain->pop_back();
+  }
+
+  // ---- list ops composed over a layer stack at a path ----
+
+  std::vector<Tagged<std::string>> ComposeStrings(const LayerStack& st, const std::string& path, const std::string& field) const {
+    std::vector<Tagged<std::string>> cur;
+    for (int i = static_cast<int>(st.layers.size()) - 1; i >= 0; --i) {
+      const Value* v = st.layers[static_cast<std::size_t>(i)].layer->FindField(path, field);
+      if (v) ApplyStringListOp(&cur, *v, i);
+    }
+    return cur;
+  }
+
+  std::vector<Tagged<Reference>> ComposeRefs(const LayerStack& st, const std::string& path, const std::string& field) const {
+    std::vector<Tagged<Reference>> cur;
+    for (int i = static_cast<int>(st.layers.size()) - 1; i >= 0; --i) {
+      const Value* v = st.layers[static_cast<std::size_t>(i)].layer->FindField(path, field);
+      if (v) ApplyRefListOp(&cur, *v, i);
+    }
+    return cur;
+  }
+
+  bool HasSpecs(const LayerStack& st, const std::string& path) const {
+    for (const auto& e : st.layers) {
+      if (e.layer->FindSpec(path)) return true;
+    }
+    return false;
+  }
+
+  // ---- prim indexes ----
+
+  static std::string Key(const LayerStack* st, const std::string& path, bool defer) {
+    return st->root_identifier + "\n" + path + (defer ? "\n1" : "\n0");
+  }
+
+  const PrimIndex& Get(const LayerStack* st, const std::string& path, bool defer) {
+    const std::string key = Key(st, path, defer);
+    auto it = indexes.find(key);
+    if (it != indexes.end()) return *it->second;
+    auto idx = std::make_unique<PrimIndex>();
+    if (in_progress.count(key)) {
+      // A cycle through composition arcs: return an index with only the local site.
+      PrimIndexNode n;
+      n.stack = st;
+      n.path = path;
+      idx->nodes.push_back(n);
+      idx->strength_order = {0};
+      Error("composition cycle at <" + path + ">");
+      const PrimIndex& ref = *idx;
+      indexes[key + "\ncycle"] = std::move(idx);
+      return ref;
+    }
+    in_progress.insert(key);
+    Compute(st, path, defer, idx.get());
+    in_progress.erase(key);
+    const PrimIndex& ref = *idx;
+    indexes[key] = std::move(idx);
+    return ref;
+  }
+
+  // Copy \p src's nodes into \p dst under node \p attach_parent (src node 0 becomes \p root_as).
+  int Graft(PrimIndex* dst, const PrimIndex& src, int attach_parent, const PrimIndexNode& root_as) {
+    const int base = static_cast<int>(dst->nodes.size());
+    const int src_depth = Depth(StripVariants(src.nodes[0].path));
+    for (std::size_t i = 0; i < src.nodes.size(); ++i) {
+      PrimIndexNode n = src.nodes[i];
+      if (i == 0) {
+        PrimIndexNode r = root_as;
+        r.children.clear();
+        for (int c : n.children) r.children.push_back(c + base);
+        r.inert = r.inert || n.inert;
+        n = r;
+        n.parent = attach_parent;
+      } else {
+        n.parent += base;
+        for (int& c : n.children) c += base;
+        n.offset = root_as.offset.Compose(n.offset);
+        // Depths count from the root of the index they now live in: an arc on the target prim
+        // itself was introduced where this arc was.
+        n.namespace_depth = std::max(1, root_as.namespace_depth - (src_depth - n.namespace_depth));
+      }
+      dst->nodes.push_back(std::move(n));
+    }
+    if (attach_parent >= 0) dst->nodes[static_cast<std::size_t>(attach_parent)].children.push_back(base);
+    for (const auto& e : src.errors) dst->errors.push_back(e);
+    // The target's own index was built without knowing where it is attached: an arc inside it
+    // that comes back to a site on the chain above the attach point is a cycle here.
+    if (attach_parent >= 0) {
+      for (std::size_t i = static_cast<std::size_t>(base) + 1; i < dst->nodes.size(); ++i) {
+        PrimIndexNode& n = dst->nodes[i];
+        if (n.parent >= 0 && dst->nodes[static_cast<std::size_t>(n.parent)].culled) {
+          n.inert = n.culled = true;
+          continue;
+        }
+        if (n.arc == ArcType::Variant || n.arc == ArcType::Root) continue;
+        if (OnChain(*dst, attach_parent, n.stack, StripVariants(n.path))) {
+          n.inert = n.culled = true;
+          dst->errors.push_back("cyclic " + std::string(ArcTypeName(n.arc)) + " to <" + n.path + ">");
+        }
+      }
+    }
+    return base;
+  }
+
+  // True when a node with site (st, path) already exists on the chain from \p n to the root.
+  static bool OnChain(const PrimIndex& idx, int n, const LayerStack* st, const std::string& path) {
+    for (int k = n; k >= 0; k = idx.nodes[static_cast<std::size_t>(k)].parent) {
+      const auto& node = idx.nodes[static_cast<std::size_t>(k)];
+      // Re-entering a site, or an ancestor or descendant of one, would make namespace infinite.
+      if (node.stack == st && (HasPrefix(node.path, path) || HasPrefix(path, node.path))) return true;
+    }
+    return false;
+  }
+
+  void Compute(const LayerStack* st, const std::string& path, bool defer, PrimIndex* idx) {
+    if (path == "/") {
+      PrimIndexNode n;
+      n.stack = st;
+      n.path = "/";
+      idx->nodes.push_back(n);
+      idx->strength_order = {0};
+      return;
+    }
+    const std::string parent_path = ParentPath(path);
+    const std::string name = LastElement(path);
+    const int depth = Depth(path);
+    const bool variant_level = !name.empty() && name[0] == '{';
+    if (variant_level) {
+      // A variant site on its own (used when grafting arcs that target a variant path).
+      PrimIndexNode n;
+      n.stack = st;
+      n.path = path;
+      idx->nodes.push_back(n);
+    } else {
+      const PrimIndex& parent = Get(st, parent_path, false);
+      for (std::size_t i = 0; i < parent.nodes.size(); ++i) {
+        PrimIndexNode n = parent.nodes[i];
+        n.path = ChildPath(n.path, name);
+        n.ancestral = i != 0;
+        idx->nodes.push_back(std::move(n));
+      }
+    }
+    std::size_t evaluated = 0;
+    // Relocations of copied sites.
+    ApplyRelocates(idx, depth);
+    for (int round = 0; round < 64; ++round) {
+      // Arcs on every node not yet evaluated at this level.
+      for (; evaluated < idx->nodes.size(); ++evaluated) EvaluateArcs(idx, static_cast<int>(evaluated), depth);
+      const std::size_t before = idx->nodes.size();
+      PropagateImplied(idx);
+      for (; evaluated < idx->nodes.size(); ++evaluated) EvaluateArcs(idx, static_cast<int>(evaluated), depth);
+      if (!defer) Order(idx), Variants(idx, depth);
+      if (idx->nodes.size() == before && evaluated == idx->nodes.size()) break;
+    }
+    Order(idx);
+  }
+
+  void ApplyRelocates(PrimIndex* idx, int depth) {
+    const std::size_t count = idx->nodes.size();
+    for (std::size_t i = 0; i < count; ++i) {
+      PrimIndexNode& n = idx->nodes[i];
+      if (n.inert) continue;
+      // Opinions at a relocation source in the relocating stack are ignored.
+      if (n.stack->relocates.count(n.path)) {
+        n.inert = true;
+        continue;
+      }
+      auto rt = n.stack->relocates_by_target.find(n.path);
+      if (rt == n.stack->relocates_by_target.end()) continue;
+      const std::string source = rt->second;
+      // Drop ancestral (non-variant) contributions below this node: the relocation replaces them.
+      std::function<void(int)> drop = [&](int k) {
+        auto& kn = idx->nodes[static_cast<std::size_t>(k)];
+        for (int c : kn.children) {
+          auto& cn = idx->nodes[static_cast<std::size_t>(c)];
+          if (cn.arc == ArcType::Variant || cn.arc == ArcType::Inherit) continue;
+          cn.inert = true;
+          drop(c);
+        }
+      };
+      drop(static_cast<int>(i));
+      const PrimIndex& src = Get(n.stack, source, true);
+      PrimIndexNode as;
+      as.stack = n.stack;
+      as.path = source;
+      as.arc = ArcType::Relocate;
+      // Paths outside the relocated subtree keep their names (same layer stack).
+      as.map_to_parent = {{source, n.path}, {"/", "/"}};
+      as.offset = n.offset;
+      as.namespace_depth = depth;
+      as.inert = true;  // the source site itself contributes nothing in this stack
+      const_cast<PrimIndexNode&>(idx->nodes[i]);
+      Graft(idx, src, static_cast<int>(i), as);
+    }
+  }
+
+  void EvaluateArcs(PrimIndex* idx, int ni, int depth) {
+    const PrimIndexNode node = idx->nodes[static_cast<std::size_t>(ni)];
+    if (node.inert && node.arc != ArcType::Relocate) return;
+    const LayerStack& st = *node.stack;
+    if (node.path == "/" || !node.stack) return;
+    // Inherits and specializes.
+    for (int pass = 0; pass < 2; ++pass) {
+      const ArcType arc = pass == 0 ? ArcType::Inherit : ArcType::Specialize;
+      const auto targets = ComposeStrings(st, node.path, pass == 0 ? "inheritPaths" : "specializes");
+      int order = 0;
+      for (const auto& t : targets) {
+        const std::string target = StripVariants(t.item);
+        if (target.empty() || target == "/" || OnChain(*idx, ni, node.stack, target)) {
+          ++order;
+          continue;
+        }
+        if (HasPrefix(node.path, target) || HasPrefix(target, node.path)) {
+          Error("<" + node.path + "> cannot " + (pass == 0 ? "inherit" : "specialize") + " its own ancestor or descendant <" + target + ">");
+          ++order;
+          continue;
+        }
+        if (HasChild(*idx, ni, node.stack, target, arc)) {
+          ++order;
+          continue;
+        }
+        if (!HasSpecs(st, target)) Error(std::string(pass == 0 ? "inherit" : "specialize") + " target <" + target + "> has no specs");
+        AddArc(idx, ni, node.stack, target, arc, node.path, LayerOffset{}, depth, order++, false, true);
+      }
+    }
+    // References and payloads.
+    for (int pass = 0; pass < 2; ++pass) {
+      if (pass == 1 && !options.load_payloads) break;
+      const ArcType arc = pass == 0 ? ArcType::Reference : ArcType::Payload;
+      const auto refs = ComposeRefs(st, node.path, pass == 0 ? "references" : "payload");
+      int order = 0;
+      for (const auto& tr : refs) {
+        const Reference& r = tr.item;
+        const auto& authoring = st.layers[static_cast<std::size_t>(tr.origin)];
+        const LayerStack* target_stack = node.stack;
+        bool internal = r.asset_path.empty();
+        if (!internal) {
+          std::string err;
+          auto layer = cache->Open(r.asset_path, authoring.layer->Identifier(), &err);
+          if (!layer) {
+            Error(std::string(ArcTypeName(arc)) + " @" + r.asset_path + "@: " + err);
+            ++order;
+            continue;
+          }
+          target_stack = StackFor(layer);
+        }
+        std::string target = r.prim_path;
+        if (target.empty()) {
+          const Value* dp = target_stack->layers.front().layer->FindField("/", "defaultPrim");
+          if (!dp || dp->strings.empty() || dp->strings[0].empty()) {
+            Error(std::string(ArcTypeName(arc)) + " to @" + r.asset_path + "@ has no prim path and no defaultPrim");
+            ++order;
+            continue;
+          }
+          target = dp->strings[0][0] == '/' ? dp->strings[0] : "/" + dp->strings[0];
+        }
+        target = StripVariants(target);
+        if (internal && (HasPrefix(node.path, target) || HasPrefix(target, node.path))) {
+          Error("<" + node.path + "> cannot reference its own ancestor or descendant <" + target + ">");
+          ++order;
+          continue;
+        }
+        if (OnChain(*idx, ni, target_stack, target)) {
+          Error("cyclic " + std::string(ArcTypeName(arc)) + " to <" + target + ">");
+          ++order;
+          continue;
+        }
+        if (!HasSpecs(*target_stack, target)) {
+          Error(std::string(ArcTypeName(arc)) + " target <" + target + "> in @" + target_stack->root_identifier + "@ has no specs");
+          ++order;
+          continue;
+        }
+        LayerOffset lo{r.layer_offset.offset, r.layer_offset.scale};
+        if (lo.scale <= 0) lo = LayerOffset{};
+        // Internal references stay in the same layer stack, whose layers already carry their
+        // own offsets, so only the reference's own offset applies.
+        const LayerOffset arc_offset = internal ? lo : authoring.offset.Compose(lo);
+        AddArc(idx, ni, target_stack, target, arc, node.path, arc_offset, depth, order++, false, internal);
+      }
+    }
+  }
+
+  static bool HasChild(const PrimIndex& idx, int ni, const LayerStack* st, const std::string& path, ArcType arc) {
+    for (int c : idx.nodes[static_cast<std::size_t>(ni)].children) {
+      const auto& cn = idx.nodes[static_cast<std::size_t>(c)];
+      if (cn.stack == st && cn.path == path && cn.arc == arc) return true;
+    }
+    return false;
+  }
+
+  int AddArc(PrimIndex* idx, int ni, const LayerStack* st, const std::string& target, ArcType arc,
+             const std::string& site_path, const LayerOffset& arc_offset, int depth, int order, bool implied,
+             bool identity) {
+    const PrimIndex& src = Get(st, target, true);
+    PrimIndexNode as;
+    as.stack = st;
+    as.path = target;
+    as.arc = arc;
+    as.map_to_parent = {{target, site_path}};
+    if (identity) as.map_to_parent.push_back({"/", "/"});
+    as.class_map_to_parent = {{target, site_path}, {"/", "/"}};
+    as.offset = idx->nodes[static_cast<std::size_t>(ni)].offset.Compose(arc_offset);
+    as.namespace_depth = depth;
+    as.sibling_order = order;
+    as.implied = implied;
+    return Graft(idx, src, ni, as);
+  }
+
+  static void Cull(PrimIndex* idx, int k) {
+    auto& n = idx->nodes[static_cast<std::size_t>(k)];
+    n.inert = n.culled = true;
+    for (int c : std::vector<int>(n.children)) Cull(idx, c);
+  }
+
+  // Inherit and specialize arcs found inside other layer stacks imply the same arc (mapped
+  // into each introducing namespace) in every layer stack up to the root.
+  void PropagateImplied(PrimIndex* idx) {
+    const std::size_t count = idx->nodes.size();
+    for (std::size_t i = 0; i < count; ++i) {
+      const PrimIndexNode x = idx->nodes[i];
+      if ((x.arc != ArcType::Inherit && x.arc != ArcType::Specialize) || x.parent < 0 || x.culled ||
+          x.implies_nothing) {
+        continue;
+      }
+      int a = x.parent;  // node where the class arc was authored
+      std::string cls = x.path;
+      std::string site = idx->nodes[static_cast<std::size_t>(a)].path;
+      for (int b = a; idx->nodes[static_cast<std::size_t>(b)].parent >= 0;) {
+        const PrimIndexNode& bn = idx->nodes[static_cast<std::size_t>(b)];
+        const int up = bn.parent;
+        const std::string mapped_cls = MapThrough(bn.class_map_to_parent, cls);
+        const std::string mapped_site = MapThrough(bn.map_to_parent, site);
+        if (mapped_cls.empty() || mapped_site.empty()) break;
+        cls = mapped_cls;
+        site = mapped_site;
+        const PrimIndexNode& un = idx->nodes[static_cast<std::size_t>(up)];
+        if (un.stack != bn.stack) {
+          // Crossing into another layer stack: imply the arc on the introducing node.
+          if (OnChain(*idx, up, un.stack, cls)) {
+            // The implied class is the prim itself or its ancestor or descendant there: that
+            // implied arc is a cycle. The originating arc stays, but implies nothing more (also
+            // for namespace descendants, which copy this node).
+            idx->errors.push_back("cyclic implied " + std::string(ArcTypeName(x.arc)) + " to <" + cls + ">");
+            idx->nodes[i].implies_nothing = true;
+            break;
+          }
+          if (!HasChild(*idx, up, un.stack, cls, x.arc)) {
+            AddArc(idx, up, un.stack, cls, x.arc, un.path, LayerOffset{}, x.namespace_depth, x.sibling_order, true, true);
+          }
+        }
+        b = up;
+      }
+    }
+  }
+
+  void Variants(PrimIndex* idx, int depth) {
+    for (std::size_t oi = 0; oi < idx->strength_order.size(); ++oi) {
+      const int ni = idx->strength_order[oi];
+      const PrimIndexNode node = idx->nodes[static_cast<std::size_t>(ni)];
+      if (node.inert || node.path == "/") continue;
+      const auto sets = ComposeStrings(*node.stack, node.path, "variantSetNames");
+      int order = 0;
+      for (const auto& set : sets) {
+        bool exists = false;
+        for (int c : idx->nodes[static_cast<std::size_t>(ni)].children) {
+          const auto& cn = idx->nodes[static_cast<std::size_t>(c)];
+          if (cn.arc == ArcType::Variant && cn.path.compare(0, node.path.size() + set.item.size() + 2, node.path + "{" + set.item + "=") == 0) exists = true;
+        }
+        if (exists) {
+          ++order;
+          continue;
+        }
+        std::string sel;
+        if (!Selection(*idx, set.item, &sel)) {
+          ++order;
+          continue;
+        }
+        if (sel.empty()) {
+          ++order;
+          continue;
+        }
+        PrimIndexNode v;
+        v.stack = node.stack;
+        v.path = node.path + "{" + set.item + "=" + sel + "}";
+        v.arc = ArcType::Variant;
+        v.parent = ni;
+        v.map_to_parent = {{"/", "/"}};
+        v.class_map_to_parent = {{"/", "/"}};
+        v.offset = node.offset;
+        v.namespace_depth = depth;
+        v.sibling_order = order++;
+        idx->nodes.push_back(v);
+        idx->nodes[static_cast<std::size_t>(ni)].children.push_back(static_cast<int>(idx->nodes.size() - 1));
+      }
+    }
+  }
+
+  // Strongest variantSelection opinion for \p set across the index, then fallbacks.
+  bool Selection(const PrimIndex& idx, const std::string& set, std::string* out) const {
+    for (int ni : idx.strength_order) {
+      const auto& n = idx.nodes[static_cast<std::size_t>(ni)];
+      if (n.inert) continue;
+      for (const auto& e : n.stack->layers) {
+        const Value* v = e.layer->FindField(n.path, "variantSelection");
+        if (!v) continue;
+        for (std::size_t i = 0; i + 1 < v->strings.size(); i += 2) {
+          if (v->strings[i] == set) {
+            *out = v->strings[i + 1];
+            return true;
+          }
+        }
+      }
+    }
+    auto fb = options.variant_fallbacks.find(set);
+    if (fb != options.variant_fallbacks.end()) {
+      for (const auto& candidate : fb->second) {
+        // Use the first fallback that exists in some variant set spec.
+        for (const auto& n : idx.nodes) {
+          if (!n.stack) continue;
+          for (const auto& e : n.stack->layers) {
+            if (e.layer->FindSpec(n.path + "{" + set + "=" + candidate + "}")) {
+              *out = candidate;
+              return true;
+            }
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  // Sort children by strength and compute the strong-to-weak node order.
+  void Order(PrimIndex* idx) {
+    for (auto& n : idx->nodes) {
+      std::stable_sort(n.children.begin(), n.children.end(), [&](int a, int b) {
+        const auto& x = idx->nodes[static_cast<std::size_t>(a)];
+        const auto& y = idx->nodes[static_cast<std::size_t>(b)];
+        if (ArcRank(x.arc) != ArcRank(y.arc)) return ArcRank(x.arc) < ArcRank(y.arc);
+        if (x.namespace_depth != y.namespace_depth) return x.namespace_depth > y.namespace_depth;
+        if (x.implied != y.implied) return !x.implied;
+        return x.sibling_order < y.sibling_order;
+      });
+    }
+    idx->strength_order.clear();
+    std::vector<int> deferred;
+    std::function<void(int)> visit = [&](int k) {
+      idx->strength_order.push_back(k);
+      for (int c : idx->nodes[static_cast<std::size_t>(k)].children) {
+        if (idx->nodes[static_cast<std::size_t>(c)].arc == ArcType::Specialize) {
+          deferred.push_back(c);
+          continue;
+        }
+        visit(c);
+      }
+    };
+    if (!idx->nodes.empty()) visit(0);
+    // Specializes are weaker than everything else; among them, sites closer to the root
+    // layer stack come first, then authored order.
+    auto crossings = [&](int k) {
+      int n = 0;
+      for (int p = idx->nodes[static_cast<std::size_t>(k)].parent; p >= 0;) {
+        const int pp = idx->nodes[static_cast<std::size_t>(p)].parent;
+        if (pp >= 0 && idx->nodes[static_cast<std::size_t>(pp)].stack != idx->nodes[static_cast<std::size_t>(p)].stack) ++n;
+        p = pp;
+      }
+      return n;
+    };
+    std::size_t start = 0;
+    while (start < deferred.size()) {
+      std::vector<int> batch(deferred.begin() + static_cast<std::ptrdiff_t>(start), deferred.end());
+      start = deferred.size();
+      std::stable_sort(batch.begin(), batch.end(), [&](int a, int b) { return crossings(a) < crossings(b); });
+      for (int k : batch) visit(k);
+    }
+  }
+};
+
+// ---- stage --------------------------------------------------------------------------------------
+
+namespace {
+
+bool IsListOpType(ValueType t) {
+  switch (t) {
+    case ValueType::TokenListOp:
+    case ValueType::StringListOp:
+    case ValueType::PathListOp:
+    case ValueType::IntListOp:
+    case ValueType::Int64ListOp:
+    case ValueType::UIntListOp:
+    case ValueType::UInt64ListOp:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// Reorder \p names by \p order. The named items present are emitted, in \p order's sequence,
+// where the first of them stood; unnamed items keep their places. (OpenUSD behaves this way;
+// the specification's pseudo code would move the named items to the front instead.)
+std::vector<std::string> Reorder(const std::vector<std::string>& names, const std::vector<std::string>& order) {
+  auto in = [](const std::vector<std::string>& v, const std::string& s) {
+    return std::find(v.begin(), v.end(), s) != v.end();
+  };
+  std::vector<std::string> out;
+  bool placed = false;
+  for (const auto& n : names) {
+    if (!in(order, n)) {
+      out.push_back(n);
+      continue;
+    }
+    if (placed) continue;
+    placed = true;
+    for (const auto& o : order) {
+      if (in(names, o) && !in(out, o)) out.push_back(o);
+    }
+  }
+  return out;
+}
+
+void Unique(std::vector<std::string>* v) {
+  std::vector<std::string> out;
+  std::set<std::string> seen;
+  for (auto& s : *v) {
+    if (seen.insert(s).second) out.push_back(std::move(s));
+  }
+  *v = std::move(out);
+}
+
+
+}  // namespace
+
+// Dictionary order: case-insensitive, digit runs compared by value, then case.
+bool DictionaryLess(const std::string& a, const std::string& b) {
+  std::size_t i = 0, j = 0;
+  while (i < a.size() && j < b.size()) {
+    const unsigned char ca = static_cast<unsigned char>(a[i]);
+    const unsigned char cb = static_cast<unsigned char>(b[j]);
+    if (std::isdigit(ca) && std::isdigit(cb)) {
+      std::size_t ie = i, je = j;
+      while (ie < a.size() && std::isdigit(static_cast<unsigned char>(a[ie]))) ++ie;
+      while (je < b.size() && std::isdigit(static_cast<unsigned char>(b[je]))) ++je;
+      std::string na = a.substr(i, ie - i), nb = b.substr(j, je - j);
+      na.erase(0, std::min(na.find_first_not_of('0'), na.size()));
+      nb.erase(0, std::min(nb.find_first_not_of('0'), nb.size()));
+      if (na.size() != nb.size()) return na.size() < nb.size();
+      if (na != nb) return na < nb;
+      i = ie;
+      j = je;
+      continue;
+    }
+    const int la = std::tolower(ca), lb = std::tolower(cb);
+    if (la != lb) return la < lb;
+    ++i;
+    ++j;
+  }
+  if (a.size() - i != b.size() - j) return a.size() - i < b.size() - j;
+  return a < b;
+}
+
+std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path, const StageOptions& options,
+                                                   std::string* err, std::shared_ptr<LayerCache> cache) {
+  std::unique_ptr<ComposedStage> stage(new ComposedStage());
+  stage->cache_ = cache ? std::move(cache) : std::make_shared<LayerCache>();
+  stage->options_ = options;
+  stage->impl_ = std::make_shared<Impl>();
+  Impl& im = *stage->impl_;
+  im.stage = stage.get();
+  im.cache = stage->cache_;
+  im.options = options;
+  im.errors = &stage->errors_;
+  std::string open_err;
+  auto root = stage->cache_->Open(root_path, std::string(), &open_err);
+  if (!root) {
+    if (err) *err = open_err;
+    return nullptr;
+  }
+  stage->root_stack_ = im.StackFor(root);
+
+  // Populate depth first.
+  std::function<void(const std::string&, int)> populate = [&](const std::string& path, int parent) {
+    ComposedPrim prim;
+    prim.path = path;
+    prim.name = path == "/" ? std::string() : LastElement(path);
+    prim.parent = parent;
+    prim.index = im.Get(stage->root_stack_, path, false);
+    std::set<std::pair<const LayerStack*, std::string>> sites;
+    for (int ni : prim.index.strength_order) {
+      const auto& n = prim.index.nodes[static_cast<std::size_t>(ni)];
+      if (n.inert) continue;
+      // A site (layer stack and path) reached again through another node contributes once,
+      // at its strongest position. A layer that appears twice in one stack counts twice.
+      if (!sites.insert({n.stack, n.path}).second) continue;
+      for (const auto& e : n.stack->layers) {
+        if (e.layer->FindSpec(n.path)) prim.opinions.push_back({e.layer.get(), n.path, ni, n.offset.Compose(e.offset)});
+      }
+    }
+    const std::size_t me = stage->prims_.size();
+    stage->prim_index_[path] = me;
+    stage->prims_.push_back(std::move(prim));
+    ComposedPrim& p = stage->prims_[me];
+    if (path != "/") {
+      Value active;
+      if (stage->ResolveField(path, "active", &active) && !active.ints.empty() && active.ints[0] == 0) p.active = false;
+    }
+    // Children: merge primChildren weak to strong, reordering by primOrder after each merge.
+    std::vector<std::string> names;
+    for (auto it = p.opinions.rbegin(); it != p.opinions.rend(); ++it) {
+      const Value* kids = it->layer->FindField(it->path, "primChildren");
+      const Value* order = it->layer->FindField(it->path, "primOrder");
+      if (kids) names.insert(names.end(), kids->strings.begin(), kids->strings.end());
+      Unique(&names);
+      if (order) {
+        std::vector<std::string> o = order->strings;
+        Unique(&o);
+        names = Reorder(names, o);
+      }
+    }
+    // Relocations in the root layer stack move children in and out of this prim.
+    std::vector<std::string> moved_in;
+    for (const auto& [from, to] : stage->root_stack_->relocates) {
+      if (ParentPath(from) == path) names.erase(std::remove(names.begin(), names.end(), LastElement(from)), names.end());
+      if (ParentPath(to) == path) moved_in.push_back(LastElement(to));
+    }
+    std::sort(moved_in.begin(), moved_in.end(), DictionaryLess);
+    for (const auto& n : moved_in) {
+      if (std::find(names.begin(), names.end(), n) == names.end()) names.push_back(n);
+    }
+    // Properties: union of authored properties, dictionary-sorted, then the strongest propertyOrder.
+    std::vector<std::string> props;
+    const Value* prop_order = nullptr;
+    for (const auto& op : p.opinions) {
+      if (const Value* pr = op.layer->FindField(op.path, "properties")) props.insert(props.end(), pr->strings.begin(), pr->strings.end());
+      if (!prop_order) prop_order = op.layer->FindField(op.path, "propertyOrder");
+    }
+    Unique(&props);
+    std::sort(props.begin(), props.end(), DictionaryLess);
+    if (prop_order) props = Reorder(props, prop_order->strings);
+    p.properties = props;
+    p.children = p.active ? names : std::vector<std::string>();
+    if (!p.active) return;
+    for (const auto& n : names) populate(ChildPath(path, n), static_cast<int>(me));
+  };
+  populate("/", -1);
+  return stage;
+}
+
+const ComposedPrim* ComposedStage::GetPrim(const std::string& path) const noexcept {
+  auto it = prim_index_.find(path);
+  return it == prim_index_.end() ? nullptr : &prims_[it->second];
+}
+
+const PrimIndex& ComposedStage::IndexFor(const std::string& prim_path) const {
+  return impl_->Get(root_stack_, prim_path, false);
+}
+
+std::vector<Opinion> ComposedStage::OpinionsFor(const std::string& path) const {
+  std::string prim_path = path;
+  std::string prop;
+  const std::size_t dot = path.find('.', path.rfind('/') == std::string::npos ? 0 : path.rfind('/'));
+  if (dot != std::string::npos && path != "/") {
+    prim_path = path.substr(0, dot);
+    prop = path.substr(dot);
+  }
+  std::vector<Opinion> out;
+  const ComposedPrim* prim = GetPrim(prim_path);
+  std::vector<Opinion> prim_ops;
+  if (prim) {
+    prim_ops = prim->opinions;
+  } else {
+    const PrimIndex& idx = IndexFor(prim_path);
+    for (int ni : idx.strength_order) {
+      const auto& n = idx.nodes[static_cast<std::size_t>(ni)];
+      if (n.inert) continue;
+      for (const auto& e : n.stack->layers) {
+        if (e.layer->FindSpec(n.path)) prim_ops.push_back({e.layer.get(), n.path, ni, n.offset.Compose(e.offset)});
+      }
+    }
+  }
+  if (prop.empty()) return prim_ops;
+  for (const auto& op : prim_ops) {
+    const std::string pp = op.path + prop;
+    if (op.layer->FindSpec(pp)) out.push_back({op.layer, pp, op.node, op.offset});
+  }
+  return out;
+}
+
+namespace {
+
+void MergeDict(Dictionary* into, const Dictionary& weaker) {
+  for (std::size_t i = 0; i < weaker.keys.size(); ++i) {
+    auto it = std::find(into->keys.begin(), into->keys.end(), weaker.keys[i]);
+    if (it == into->keys.end()) {
+      into->keys.push_back(weaker.keys[i]);
+      into->values.push_back(weaker.values[i]);
+      continue;
+    }
+    Value& strong = into->values[static_cast<std::size_t>(it - into->keys.begin())];
+    if (strong.type == ValueType::Dictionary && weaker.values[i].type == ValueType::Dictionary && strong.dictionary &&
+        weaker.values[i].dictionary) {
+      auto merged = std::make_shared<Dictionary>(*strong.dictionary);
+      MergeDict(merged.get(), *weaker.values[i].dictionary);
+      strong.dictionary = merged;
+    }
+  }
+}
+
+}  // namespace
+
+bool ComposedStage::ResolveField(const std::string& path, const std::string& field, Value* out) const {
+  if (path == "/") {
+    const Value* v = root_stack_->layers.front().layer->FindField("/", field);
+    if (!v) return false;
+    *out = *v;
+    return true;
+  }
+  const auto ops = OpinionsFor(path);
+  if (field == "custom") {
+    bool any = false, found = false;
+    for (const auto& op : ops) {
+      if (const Value* v = op.layer->FindField(op.path, field)) {
+        found = true;
+        any = any || (!v->ints.empty() && v->ints[0]);
+      }
+    }
+    if (!found) return false;
+    *out = Value{};
+    out->type = ValueType::Bool;
+    out->ints.push_back(any);
+    return true;
+  }
+  bool found = false;
+  for (const auto& op : ops) {
+    const Value* v = op.layer->FindField(op.path, field);
+    if (!v) continue;
+    if (!found) {
+      *out = *v;
+      found = true;
+      if (v->type == ValueType::Dictionary && v->dictionary) out->dictionary = std::make_shared<Dictionary>(*v->dictionary);
+      if (v->type != ValueType::Dictionary && !(IsListOpType(v->type) && v->list_op)) return true;
+      continue;
+    }
+    if (out->type == ValueType::Dictionary && v->type == ValueType::Dictionary && v->dictionary) MergeDict(out->dictionary.get(), *v->dictionary);
+  }
+  if (found && IsListOpType(out->type) && out->list_op) {
+    // Compose all list-op opinions weak to strong into one explicit list.
+    std::vector<Tagged<std::string>> cur;
+    std::vector<std::int64_t> ints_unused;
+    for (auto it = ops.rbegin(); it != ops.rend(); ++it) {
+      if (const Value* v = it->layer->FindField(it->path, field)) ApplyStringListOp(&cur, *v, 0);
+    }
+    ValueType elem = ValueType::Token;
+    if (out->type == ValueType::StringListOp) elem = ValueType::String;
+    if (out->type == ValueType::PathListOp) elem = ValueType::PathVector;
+    Value items;
+    items.type = elem;
+    items.is_array = elem != ValueType::PathVector;
+    for (auto& t : cur) items.strings.push_back(t.item);
+    const ValueType op_type = out->type;
+    *out = Value{};
+    out->type = op_type;
+    out->list_op = std::make_shared<ListOp>();
+    out->list_op->header = ListOp::kMakeExplicit | ListOp::kHasExplicitItems;
+    out->list_op->explicit_items = std::move(items);
+  }
+  return found;
+}
+
+int ComposedStage::ResolveSpecifier(const std::string& prim_path) const {
+  const auto ops = OpinionsFor(prim_path);
+  const ComposedPrim* prim = GetPrim(prim_path);
+  const PrimIndex& idx = prim ? prim->index : IndexFor(prim_path);
+  // Spec 12.2.1 with the reading that matches observed behavior: a class opinion reached
+  // through a direct inherit (an inherit arc authored on this prim itself, not one that comes
+  // from an ancestor's arcs) does not decide the specifier; def opinions always count.
+  const int depth = Depth(prim_path);
+  auto under_direct_inherit = [&](int node) {
+    for (int k = node; k >= 0; k = idx.nodes[static_cast<std::size_t>(k)].parent) {
+      const auto& n = idx.nodes[static_cast<std::size_t>(k)];
+      if (n.arc == ArcType::Inherit && n.namespace_depth == depth) return true;
+    }
+    return false;
+  };
+  bool any_class = false;
+  for (const auto& op : ops) {
+    const Value* v = op.layer->FindField(op.path, "specifier");
+    if (!v || v->ints.empty() || v->ints[0] == 1) continue;
+    const int s = static_cast<int>(v->ints[0]);
+    if (s == 2) {
+      any_class = true;
+      if (under_direct_inherit(op.node)) continue;
+    }
+    return s;
+  }
+  return any_class ? 2 : 1;
+}
+
+bool ComposedStage::ResolveDefault(const std::string& attr_path, Value* out) const {
+  for (const auto& op : OpinionsFor(attr_path)) {
+    const Value* v = op.layer->FindField(op.path, "default");
+    if (!v) continue;
+    if (v->type == ValueType::ValueBlock) return false;
+    *out = *v;
+    return true;
+  }
+  return false;
+}
+
+namespace {
+
+bool Interpolatable(ValueType t) {
+  switch (t) {
+    case ValueType::Half:
+    case ValueType::Float:
+    case ValueType::Double:
+    case ValueType::TimeCode:
+    case ValueType::Matrix2d:
+    case ValueType::Matrix3d:
+    case ValueType::Matrix4d:
+    case ValueType::Quatd:
+    case ValueType::Quatf:
+    case ValueType::Quath:
+    case ValueType::Vec2d:
+    case ValueType::Vec2f:
+    case ValueType::Vec2h:
+    case ValueType::Vec3d:
+    case ValueType::Vec3f:
+    case ValueType::Vec3h:
+    case ValueType::Vec4d:
+    case ValueType::Vec4f:
+    case ValueType::Vec4h:
+      return true;
+    default:
+      return false;
+  }
+}
+
+Value Lerp(const Value& a, const Value& b, double u) {
+  Value out = a;
+  if (a.type != b.type || a.reals.size() != b.reals.size() || a.is_array != b.is_array) return a;
+  const bool quat = a.type == ValueType::Quatd || a.type == ValueType::Quatf || a.type == ValueType::Quath;
+  if (!quat) {
+    for (std::size_t i = 0; i < a.reals.size(); ++i) out.reals[i] = a.reals[i] + (b.reals[i] - a.reals[i]) * u;
+    if (a.type == ValueType::Float || a.type == ValueType::Vec2f || a.type == ValueType::Vec3f || a.type == ValueType::Vec4f) {
+      for (double& d : out.reals) d = static_cast<double>(static_cast<float>(d));
+    }
+    return out;
+  }
+  // Spherical interpolation per quaternion (storage: i, j, k, real).
+  for (std::size_t q = 0; q + 3 < a.reals.size(); q += 4) {
+    double x[4], y[4];
+    for (int k = 0; k < 4; ++k) {
+      x[k] = a.reals[q + static_cast<std::size_t>(k)];
+      y[k] = b.reals[q + static_cast<std::size_t>(k)];
+    }
+    double cosv = x[0] * y[0] + x[1] * y[1] + x[2] * y[2] + x[3] * y[3];
+    if (cosv < 0) {
+      cosv = -cosv;
+      for (double& c : y) c = -c;
+    }
+    double s0 = 1 - u, s1 = u;
+    if (cosv < 0.9999) {
+      const double ang = std::acos(std::min(1.0, cosv));
+      const double sn = std::sin(ang);
+      s0 = std::sin((1 - u) * ang) / sn;
+      s1 = std::sin(u * ang) / sn;
+    }
+    double r[4], len = 0;
+    for (int k = 0; k < 4; ++k) {
+      r[k] = s0 * x[k] + s1 * y[k];
+      len += r[k] * r[k];
+    }
+    len = std::sqrt(len);
+    for (int k = 0; k < 4; ++k) out.reals[q + static_cast<std::size_t>(k)] = len > 0 ? r[k] / len : r[k];
+  }
+  if (a.type == ValueType::Quatf) {
+    for (double& d : out.reals) d = static_cast<double>(static_cast<float>(d));
+  }
+  return out;
+}
+
+// Value of a time-sample map at a layer time; false when the result is blocked.
+bool SampleAt(const freeusd::usdc::TimeSamples& ts, double t, Value* out) {
+  const auto& times = ts.times;
+  if (times.empty()) return false;
+  if (t <= times.front()) {
+    if (ts.values.front().type == ValueType::ValueBlock) return false;
+    *out = ts.values.front();
+    return true;
+  }
+  if (t >= times.back()) {
+    if (ts.values.back().type == ValueType::ValueBlock) return false;
+    *out = ts.values.back();
+    return true;
+  }
+  const auto it = std::upper_bound(times.begin(), times.end(), t);
+  const std::size_t hi = static_cast<std::size_t>(it - times.begin());
+  const std::size_t lo = hi - 1;
+  const Value& a = ts.values[lo];
+  const Value& b = ts.values[hi];
+  if (a.type == ValueType::ValueBlock) return false;
+  if (times[lo] == t || b.type == ValueType::ValueBlock || !Interpolatable(a.type)) {
+    *out = a;
+    return true;
+  }
+  const double u = (t - times[lo]) / (times[hi] - times[lo]);
+  *out = Lerp(a, b, u);
+  return true;
+}
+
+}  // namespace
+
+bool ComposedStage::ResolveAtTime(const std::string& attr_path, double time, Value* out) const {
+  for (const auto& op : OpinionsFor(attr_path)) {
+    const Value* ts = op.layer->FindField(op.path, "timeSamples");
+    if (ts && ts->time_samples && !ts->time_samples->times.empty()) {
+      return SampleAt(*ts->time_samples, op.offset.Invert(time), out);
+    }
+    const Value* v = op.layer->FindField(op.path, "default");
+    if (v) {
+      if (v->type == ValueType::ValueBlock) return false;
+      *out = *v;
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<double> ComposedStage::ResolveTimeSamples(const std::string& attr_path) const {
+  for (const auto& op : OpinionsFor(attr_path)) {
+    const Value* ts = op.layer->FindField(op.path, "timeSamples");
+    if (ts && ts->time_samples && !ts->time_samples->times.empty()) {
+      std::vector<double> out;
+      for (double t : ts->time_samples->times) out.push_back(op.offset.Apply(t));
+      return out;
+    }
+    if (op.layer->FindField(op.path, "default")) return {};
+  }
+  return {};
+}
+
+namespace {
+
+using Pairs = std::vector<std::pair<std::string, std::string>>;
+
+// outer after inner, as one set of pairs.
+Pairs ComposeMaps(const Pairs& outer, const Pairs& inner) {
+  Pairs out;
+  auto has_source = [&](const std::string& s) {
+    return std::any_of(out.begin(), out.end(), [&](const auto& pr) { return pr.first == s; });
+  };
+  for (const auto& [s, t] : inner) {
+    const std::string t2 = MapThrough(outer, t);
+    if (!t2.empty() && !has_source(s)) out.push_back({s, t2});
+  }
+  for (const auto& [s2, t2] : outer) {
+    // Bring the outer pair's source back into the inner namespace.
+    const std::pair<std::string, std::string>* best = nullptr;
+    for (const auto& pr : inner) {
+      if (HasPrefix(s2, pr.second) && (!best || pr.second.size() > best->second.size())) best = &pr;
+    }
+    if (!best) continue;
+    const std::string s = ReplacePrefix(s2, best->second, best->first);
+    if (MapThrough(inner, s) != s2 || has_source(s)) continue;
+    out.push_back({s, t2});
+  }
+  return out;
+}
+
+Pairs RelocationMap(const LayerStack& st) {
+  Pairs out(st.relocates.begin(), st.relocates.end());
+  out.push_back({"/", "/"});
+  return out;
+}
+
+}  // namespace
+
+std::string ComposedStage::MapToStage(const ComposedPrim& prim, int node, const std::string& path) const {
+  const auto& nodes = prim.index.nodes;
+  Pairs f = {{"/", "/"}};
+  for (int k = node; k >= 0; k = nodes[static_cast<std::size_t>(k)].parent) {
+    const auto& n = nodes[static_cast<std::size_t>(k)];
+    if (!n.stack->relocates.empty()) f = ComposeMaps(RelocationMap(*n.stack), f);
+    if (n.parent < 0) break;
+    f = ComposeMaps(n.map_to_parent, f);
+  }
+  const std::string p = MapThrough(f, path);
+  return p.empty() ? p : StripVariants(p);
+}
+
+std::vector<std::string> ComposedStage::ResolveTargets(const std::string& prop_path, const std::string& field) const {
+  const std::size_t dot = prop_path.find('.', prop_path.rfind('/'));
+  const ComposedPrim* prim = GetPrim(prop_path.substr(0, dot));
+  if (!prim) return {};
+  std::vector<Tagged<std::string>> cur;
+  const auto ops = OpinionsFor(prop_path);
+  for (auto it = ops.rbegin(); it != ops.rend(); ++it) {
+    const Value* v = it->layer->FindField(it->path, field);
+    if (!v) continue;
+    // Map each list's paths into stage namespace first.
+    Value mapped = *v;
+    if (v->list_op) {
+      auto lo = std::make_shared<ListOp>(*v->list_op);
+      for (Value* items : {&lo->explicit_items, &lo->added_items, &lo->prepended_items, &lo->appended_items,
+                           &lo->deleted_items, &lo->ordered_items}) {
+        std::vector<std::string> keep;
+        for (const auto& s : items->strings) {
+          const std::string m = MapToStage(*prim, it->node, s);
+          if (!m.empty()) keep.push_back(m);
+        }
+        items->strings = std::move(keep);
+      }
+      mapped.list_op = lo;
+    }
+    ApplyStringListOp(&cur, mapped, 0);
+  }
+  std::vector<std::string> out;
+  for (auto& t : cur) out.push_back(t.item);
+  return out;
+}
+
+std::map<std::string, std::string> ComposedStage::ResolveVariantSelections(const std::string& prim_path) const {
+  std::map<std::string, std::string> out;
+  const ComposedPrim* prim = GetPrim(prim_path);
+  if (!prim) return out;
+  // Variant sets the prim has: composed variantSetNames over every non-ancestral site.
+  std::set<std::string> sets;
+  for (int ni : prim->index.strength_order) {
+    const auto& n = prim->index.nodes[static_cast<std::size_t>(ni)];
+    if (n.inert || n.path.back() == '}') continue;
+    for (const auto& s : impl_->ComposeStrings(*n.stack, n.path, "variantSetNames")) sets.insert(s.item);
+  }
+  for (const auto& set : sets) {
+    std::string sel;
+    if (impl_->Selection(prim->index, set, &sel) && !sel.empty()) out[set] = sel;
+  }
+  return out;
+}
+
+std::string ComposedStage::PropertyKind(const std::string& prop_path) const {
+  for (const auto& op : OpinionsFor(prop_path)) {
+    const Spec* s = op.layer->FindSpec(op.path);
+    if (!s) continue;
+    if (s->form == SpecForm::Attribute) return "attribute";
+    if (s->form == SpecForm::Relationship) return "relationship";
+  }
+  return std::string();
+}
+
+std::vector<std::string> ComposedStage::AppliedApiSchemas(const std::string& prim_path) const {
+  Value v;
+  if (!ResolveField(prim_path, "apiSchemas", &v)) return {};
+  if (v.list_op) return v.list_op->explicit_items.strings;
+  return v.strings;
+}
+
+namespace {
+
+std::string PrimTypeName(const ComposedStage& s, const std::string& prim_path) {
+  Value v;
+  return s.ResolveField(prim_path, "typeName", &v) && !v.strings.empty() ? v.strings[0] : std::string();
+}
+
+}  // namespace
+
+bool ComposedStage::IsA(const std::string& prim_path, const std::string& schema) const {
+  const std::string t = PrimTypeName(*this, prim_path);
+  return !t.empty() && SchemaRegistry::Get().IsA(t, schema);
+}
+
+bool ComposedStage::HasAPI(const std::string& prim_path, const std::string& api) const {
+  const auto& reg = SchemaRegistry::Get();
+  std::vector<std::string> todo = AppliedApiSchemas(prim_path);
+  if (const SchemaInfo* t = reg.Find(PrimTypeName(*this, prim_path))) {
+    todo.insert(todo.end(), t->builtin_api_schemas.begin(), t->builtin_api_schemas.end());
+  }
+  std::set<std::string> seen;
+  while (!todo.empty()) {
+    const std::string e = todo.back();
+    todo.pop_back();
+    if (!seen.insert(e).second) continue;
+    const std::string name = e.substr(0, e.find(':'));
+    if (e == api || (api.find(':') == std::string::npos && name == api)) return true;
+    if (const SchemaInfo* s = reg.Find(name)) todo.insert(todo.end(), s->builtin_api_schemas.begin(), s->builtin_api_schemas.end());
+  }
+  return false;
+}
+
+std::vector<std::string> ComposedStage::PropertyNames(const std::string& prim_path) const {
+  std::vector<std::string> out;
+  if (const ComposedPrim* p = GetPrim(prim_path)) out = p->properties;
+  for (const auto& d : SchemaRegistry::Get().PrimDefinition(PrimTypeName(*this, prim_path), AppliedApiSchemas(prim_path))) {
+    out.push_back(d.name);
+  }
+  std::sort(out.begin(), out.end(), DictionaryLess);
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+
+bool ComposedStage::ResolveAtTimeOrFallback(const std::string& attr_path, double time, Value* out) const {
+  // An authored value or block decides; only when no opinion has a value does the fallback apply.
+  for (const auto& op : OpinionsFor(attr_path)) {
+    if (op.layer->FindField(op.path, "timeSamples") || op.layer->FindField(op.path, "default")) {
+      return ResolveAtTime(attr_path, time, out);
+    }
+  }
+  const std::size_t dot = attr_path.find('.', attr_path.rfind('/'));
+  if (dot == std::string::npos) return false;
+  const std::string prim = attr_path.substr(0, dot);
+  const std::string name = attr_path.substr(dot + 1);
+  for (const auto& d : SchemaRegistry::Get().PrimDefinition(PrimTypeName(*this, prim), AppliedApiSchemas(prim))) {
+    if (d.name == name && d.fallback) {
+      *out = *d.fallback;
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace freeusd::compose

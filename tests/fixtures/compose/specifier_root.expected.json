@@ -1,0 +1,9 @@
+{"errors":[],"prims":[{"path":"/OnlyClass","specifier":2,"typeName":"","active":true,"kind":"","children":["Kid"],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/OnlyClass/Kid","specifier":0,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/FromClass","specifier":0,"typeName":"","active":true,"kind":"","children":["Kid"],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/FromClass/Kid","specifier":0,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/OverOnly","specifier":1,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/OverOnRef","specifier":0,"typeName":"","active":true,"kind":"","children":["Inner"],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/OverOnRef/Inner","specifier":2,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/ClassOnRef","specifier":2,"typeName":"","active":true,"kind":"","children":["Inner"],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}},
+{"path":"/ClassOnRef/Inner","specifier":2,"typeName":"","active":true,"kind":"","children":[],"properties":[],"variants":{},"customData":{},"apiSchemas":[],"attrs":{},"rels":{}}]}

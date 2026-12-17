@@ -1,0 +1,77 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    subLayers = [@./arcs_sub.usda@ (offset = 10; scale = 2)]
+)
+
+class "Base"
+{
+    double strength = 2
+    double inheritOnly = 7
+    rel target = </Base/Child>
+    def "Child"
+    {
+    }
+}
+
+class "Spec"
+{
+    double strength = 6
+    double specOnly = 1
+}
+
+def Xform "World" (
+    inherits = </Base>
+    specializes = </Spec>
+    references = @./arcs_asset.usda@</Asset> (offset = 5)
+    payload = @./arcs_asset.usda@</Payload>
+    variantSets = "look"
+    variants = {
+        string look = "red"
+    }
+    prepend apiSchemas = ["LocalAPI"]
+)
+{
+    double strength = 1
+    float blend.timeSamples = {
+        0: 0,
+        10: 10,
+    }
+    quatf spin.timeSamples = {
+        0: (1, 0, 0, 0),
+        10: (0, 0, 1, 0),
+    }
+    int steps.timeSamples = {
+        0: 1,
+        10: 5,
+    }
+    rel inside = </World/Child>
+    variantSet "look" = {
+        "blue" {
+            double strength = 4
+            color3f tint = (0, 0, 1)
+        }
+        "red" {
+            double strength = 3
+            color3f tint = (1, 0, 0)
+        }
+    }
+    def "Hidden" (
+        active = false
+    )
+    {
+        def "Gone"
+        {
+        }
+    }
+    reorder nameChildren = ["Zed", "Hidden"]
+    def "Zed"
+    {
+    }
+}
+
+def "Internal" (
+    references = </World>
+)
+{
+}

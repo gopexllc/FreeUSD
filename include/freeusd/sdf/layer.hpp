@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 
 #include <memory>
 #include <optional>
@@ -26,7 +27,10 @@ class FREEUSD_API Layer : public std::enable_shared_from_this<Layer> {
   static std::shared_ptr<Layer> NewAnonymous(std::string identifier = {});
 
   const std::string& GetIdentifier() const noexcept { return identifier_; }
-  void SetIdentifier(std::string id) { identifier_ = std::move(id); }
+
+  /// Increments on every change made through this class's mutators (used to invalidate caches).
+  std::uint64_t Revision() const noexcept { return revision_; }
+  void SetIdentifier(std::string id) { ++revision_; identifier_ = std::move(id); }
 
   /// Author a default value (does not remove existing time samples).
   void SetField(const Path& primPath, const freeusd::tf::Token& name, const freeusd::vt::Value& value);
@@ -89,15 +93,15 @@ class FREEUSD_API Layer : public std::enable_shared_from_this<Layer> {
 
   /// Layer header: human-readable summary (USD `documentation` mapping).
   const std::string& GetDocumentation() const noexcept { return documentation_; }
-  void SetDocumentation(std::string doc) { documentation_ = std::move(doc); }
+  void SetDocumentation(std::string doc) { ++revision_; documentation_ = std::move(doc); }
 
   /// Layer header \c comment (SdfLayer \c comment; distinct from \c documentation).
   const std::string& GetComment() const noexcept { return comment_; }
-  void SetComment(std::string text) { comment_ = std::move(text); }
-  void ClearComment() noexcept { comment_.clear(); }
+  void SetComment(std::string text) { ++revision_; comment_ = std::move(text); }
+  void ClearComment() noexcept { ++revision_; comment_.clear(); }
 
   void SetDefaultPrim(std::string_view rootPrimName);
-  void ClearDefaultPrim() noexcept { default_prim_.reset(); }
+  void ClearDefaultPrim() noexcept { ++revision_; default_prim_.reset(); }
   bool HasDefaultPrim() const noexcept { return default_prim_.has_value(); }
   std::optional<std::string_view> GetDefaultPrim() const noexcept {
     if (!default_prim_) {
@@ -108,40 +112,40 @@ class FREEUSD_API Layer : public std::enable_shared_from_this<Layer> {
 
   /// Layer pseudoroot time / linear-unit hints (stored only; composition does not remap time).
   std::optional<double> GetStartTimeCode() const noexcept { return start_time_code_; }
-  void SetStartTimeCode(double v) { start_time_code_ = v; }
-  void ClearStartTimeCode() noexcept { start_time_code_.reset(); }
+  void SetStartTimeCode(double v) { ++revision_; start_time_code_ = v; }
+  void ClearStartTimeCode() noexcept { ++revision_; start_time_code_.reset(); }
 
   std::optional<double> GetEndTimeCode() const noexcept { return end_time_code_; }
-  void SetEndTimeCode(double v) { end_time_code_ = v; }
-  void ClearEndTimeCode() noexcept { end_time_code_.reset(); }
+  void SetEndTimeCode(double v) { ++revision_; end_time_code_ = v; }
+  void ClearEndTimeCode() noexcept { ++revision_; end_time_code_.reset(); }
 
   std::optional<double> GetTimeCodesPerSecond() const noexcept { return time_codes_per_second_; }
-  void SetTimeCodesPerSecond(double v) { time_codes_per_second_ = v; }
-  void ClearTimeCodesPerSecond() noexcept { time_codes_per_second_.reset(); }
+  void SetTimeCodesPerSecond(double v) { ++revision_; time_codes_per_second_ = v; }
+  void ClearTimeCodesPerSecond() noexcept { ++revision_; time_codes_per_second_.reset(); }
 
   std::optional<double> GetFramesPerSecond() const noexcept { return frames_per_second_; }
-  void SetFramesPerSecond(double v) { frames_per_second_ = v; }
-  void ClearFramesPerSecond() noexcept { frames_per_second_.reset(); }
+  void SetFramesPerSecond(double v) { ++revision_; frames_per_second_ = v; }
+  void ClearFramesPerSecond() noexcept { ++revision_; frames_per_second_.reset(); }
 
   std::optional<int> GetFramePrecision() const noexcept { return frame_precision_; }
-  void SetFramePrecision(int v) { frame_precision_ = v; }
-  void ClearFramePrecision() noexcept { frame_precision_.reset(); }
+  void SetFramePrecision(int v) { ++revision_; frame_precision_ = v; }
+  void ClearFramePrecision() noexcept { ++revision_; frame_precision_.reset(); }
 
   std::optional<double> GetMetersPerUnit() const noexcept { return meters_per_unit_; }
-  void SetMetersPerUnit(double v) { meters_per_unit_ = v; }
-  void ClearMetersPerUnit() noexcept { meters_per_unit_.reset(); }
+  void SetMetersPerUnit(double v) { ++revision_; meters_per_unit_ = v; }
+  void ClearMetersPerUnit() noexcept { ++revision_; meters_per_unit_.reset(); }
 
   std::optional<std::string> GetUpAxis() const noexcept { return up_axis_; }
   void SetUpAxis(std::string axis);
-  void ClearUpAxis() noexcept { up_axis_.reset(); }
+  void ClearUpAxis() noexcept { ++revision_; up_axis_.reset(); }
 
   /// Root \c primOrder hint (absolute prim paths; order preserved).
   void SetPrimOrder(std::vector<Path> paths);
-  void ClearPrimOrder() noexcept { prim_order_.clear(); }
+  void ClearPrimOrder() noexcept { ++revision_; prim_order_.clear(); }
   const std::vector<Path>& GetPrimOrder() const noexcept { return prim_order_; }
 
   void SetSubLayers(std::vector<std::string> paths);
-  void ClearSubLayers() noexcept { sublayer_paths_.clear(); }
+  void ClearSubLayers() noexcept { ++revision_; sublayer_paths_.clear(); }
   const std::vector<std::string>& GetSubLayers() const noexcept { return sublayer_paths_; }
 
   /// Per-sublayer time mapping (USD \c subLayerOffsets; keys are authored asset path strings, e.g. \c @./a.usda@).
@@ -243,6 +247,7 @@ class FREEUSD_API Layer : public std::enable_shared_from_this<Layer> {
   bool HasPrimSpecifierOpinion(const Path& primPath) const noexcept;
 
  private:
+  std::uint64_t revision_ = 0;
   explicit Layer(std::string identifier);
 
   void touch_hierarchy(const Path& primPath);

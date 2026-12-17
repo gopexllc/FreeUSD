@@ -43,10 +43,50 @@ add_library(freeusd::sdf ALIAS freeusd_sdf)
 target_include_directories(freeusd_sdf PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_sdf PUBLIC freeusd_tf freeusd_vt freeusd_build_settings)
 
+add_library(freeusd_usdc STATIC usdc/compression.cpp usdc/value.cpp usdc/reader.cpp usdc/writer.cpp usdc/usdaExport.cpp usdc/usdaImport.cpp)
+add_library(freeusd::usdc ALIAS freeusd_usdc)
+target_include_directories(freeusd_usdc PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(freeusd_usdc PUBLIC freeusd_build_settings)
+set_target_properties(freeusd_usdc PROPERTIES EXPORT_NAME usdc)
+
+add_library(freeusd_usdz STATIC usdz/package.cpp)
+add_library(freeusd::usdz ALIAS freeusd_usdz)
+target_include_directories(freeusd_usdz PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(freeusd_usdz PUBLIC freeusd_build_settings)
+set_target_properties(freeusd_usdz PROPERTIES EXPORT_NAME usdz)
+
+set(FREEUSD_SCHEMA_DIR "${PROJECT_SOURCE_DIR}/schemas/openusd-v26.11")
+file(GLOB FREEUSD_SCHEMA_FILES CONFIGURE_DEPENDS "${FREEUSD_SCHEMA_DIR}/*.usda")
+set(FREEUSD_SCHEMA_DATA_CPP "${CMAKE_CURRENT_BINARY_DIR}/generated/schemaData.cpp")
+add_custom_command(
+  OUTPUT "${FREEUSD_SCHEMA_DATA_CPP}"
+  COMMAND "${CMAKE_COMMAND}" -DSCHEMA_DIR=${FREEUSD_SCHEMA_DIR} -DOUT=${FREEUSD_SCHEMA_DATA_CPP}
+          -P "${PROJECT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
+  DEPENDS ${FREEUSD_SCHEMA_FILES} "${PROJECT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
+  COMMENT "Embedding OpenUSD v26.11 schema data")
+add_library(freeusd_compose STATIC compose/stage.cpp compose/json.cpp compose/schemaRegistry.cpp
+                                   "${FREEUSD_SCHEMA_DATA_CPP}")
+add_library(freeusd::compose ALIAS freeusd_compose)
+target_include_directories(freeusd_compose PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+target_link_libraries(freeusd_compose PUBLIC freeusd_build_settings freeusd_usdc freeusd_usdz)
+set_target_properties(freeusd_compose PROPERTIES EXPORT_NAME compose)
+
+add_executable(freeusd_schemagen "${PROJECT_SOURCE_DIR}/tools/schemagen/main.cpp")
+target_link_libraries(freeusd_schemagen PRIVATE freeusd_usdc)
+
+add_executable(freeusd_composedump "${PROJECT_SOURCE_DIR}/tools/composedump/main.cpp")
+target_link_libraries(freeusd_composedump PRIVATE freeusd_compose)
+
+add_executable(freeusd_stagediff "${PROJECT_SOURCE_DIR}/tools/stagediff/main.cpp")
+target_link_libraries(freeusd_stagediff PRIVATE freeusd_compose freeusd_usd)
+
+add_executable(freeusd_usdcdump "${PROJECT_SOURCE_DIR}/tools/usdcdump/main.cpp")
+target_link_libraries(freeusd_usdcdump PRIVATE freeusd_usdc)
+
 add_library(freeusd_io STATIC io/usda.cpp)
 add_library(freeusd::io ALIAS freeusd_io)
 target_include_directories(freeusd_io PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
-target_link_libraries(freeusd_io PUBLIC freeusd_sdf freeusd_ar freeusd_build_settings)
+target_link_libraries(freeusd_io PUBLIC freeusd_sdf freeusd_ar freeusd_usdc freeusd_usdz freeusd_build_settings)
 
 add_library(freeusd_pcp STATIC pcp/layerStack.cpp pcp/compose.cpp pcp/resolve.cpp)
 add_library(freeusd::pcp ALIAS freeusd_pcp)
@@ -59,6 +99,7 @@ add_library(freeusd_usd STATIC usd/stage.cpp usd/prim.cpp usd/crateFile.cpp)
 add_library(freeusd::usd ALIAS freeusd_usd)
 target_include_directories(freeusd_usd PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_link_libraries(freeusd_usd PUBLIC freeusd_sdf freeusd_vt freeusd_pcp freeusd_ar freeusd_io freeusd_build_settings)
+target_link_libraries(freeusd_usd PRIVATE freeusd_compose)
 target_include_directories(freeusd_usd PRIVATE ${ZLIB_INCLUDE_DIRS})
 target_link_libraries(freeusd_usd PRIVATE ${ZLIB_LIBRARIES})
 
@@ -195,6 +236,9 @@ target_link_libraries(
     freeusd_plug
     freeusd_trace
     freeusd_work
+    freeusd_compose
+    freeusd_usdz
+    freeusd_usdc
 )
 
 if(FREEUSD_BUILD_C_ABI)

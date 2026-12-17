@@ -1,0 +1,115 @@
+# OpenUSD Parity Roadmap
+
+This is the long-running plan for taking FreeUSD from today's validated subset to full OpenUSD feature parity, implemented clean-room under FreeUSD's own license. It complements, and does not replace, [openusd-parity-matrix.md](openusd-parity-matrix.md): the matrix records what is proven today, and this file records the target and the order of work.
+
+## Parity Target
+
+| Layer | Normative reference | Why |
+| --- | --- | --- |
+| Formats, data model, composition, value resolution | **AOUSD Core Specification 1.0** (December 2025) | Published specification covering grammar and data types, the document data model, the composition algorithm, stage population and value resolution, the USDA / USDC / USDZ file formats, and a compliance framework. It is an allowed input under [clean-room-policy.md](clean-room-policy.md). |
+| Items deferred from Core Spec 1.0 (animation splines, variable and path expressions) | **AOUSD Core Specification 1.1**, when published | Tracked as `planned` until the spec text exists. |
+| Schema domains (`usdGeom`, `usdShade`, `usdLux`, `usdSkel`, `usdPhysics`, `usdVol`, `usdRender`, `usdMedia`, `usdProc`, `usdUI`, `usdSemantics`, and others) | Published schema definitions and documentation for **OpenUSD v26.11** | Core Spec 1.0 does not define schemas. Schema surfaces follow the published `generatedSchema.usda` inputs already allowed by policy. |
+
+Bump the OpenUSD schema reference deliberately (one PR that updates this table, regenerates tokens, and records any new gaps), not implicitly.
+
+Clean-room rules are unchanged: implement from the published specs and repo-owned fixtures only. Never consult or transliterate Pixar / AOUSD source code, including the Core Spec's sample implementations; the normative prose and any published compliance test *descriptions* are the inputs.
+
+## Definition Of Parity
+
+A feature is at parity when all of these hold:
+
+1. The behavior is described by a row below with a spec section reference.
+2. A named fixture under `tests/fixtures/` exercises it, per [fixture-policy.md](fixture-policy.md).
+3. C++ tests pass, and the C ABI plus every binding that claims the feature has a test on the same fixture.
+4. The row in [openusd-parity-matrix.md](openusd-parity-matrix.md) says `implemented`.
+
+## Work Order
+
+Lower layers block higher ones. Work proceeds in four tracks; tracks 2 and 3 may run in parallel once track 1 is in place.
+
+1. **Measure.** This roadmap, the per-module checklist below, and one GitHub tracking issue per checklist area.
+2. **Core.** Real USDC read and write per the spec's crate chapter (replacing the synthetic `parity_tables.usdc` layout and the `FUSDZC` / `FUSDZL` fixture wrappers as the parity anchor), full composition (prim indexing with correct arc strength ordering, list-op semantics, value resolution), and USDZ packages.
+3. **Breadth.** Schema classes generated from published schema definitions; every new surface exposed through the C ABI and mirrored in Python, Go, Rust and D, with a cross-language contract test that fails when a binding falls behind.
+4. **Loop.** A recurring job that picks the next open checklist item, lands a fixture-backed PR, updates the matrix, and posts a short parity report.
+
+## Per-Module Checklist
+
+Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `planned`, `missing`, `intentionally deferred`.
+
+### Track 2: Core
+
+| Area | Item | Status |
+| --- | --- | --- |
+| Data types | Full scalar / vector / matrix / quaternion / half / array value set per the spec's data type tables | partial |
+| Data types | Dictionaries, list ops of every element type, `timecode`, `opaque`, `pathExpression` | missing |
+| USDA | Full grammar import into the layer document model (all metadata, list ops, references with parameters, variants, relocates, reorder statements, relative paths) and export back, lossless with USDC | implemented (see [usda-import.md](usda-import.md)); spline bodies parsed but not stored |
+| USDA | `sdf::Layer` / `usd::Stage` load through the new importer instead of the legacy subset parser | missing |
+| USDA | Legacy subset parser gaps (reference parameters, variant-path targets, `quath` tuples, prims nested in variants) | resolved by the importer; closes when `sdf::Layer` switches to it |
+| USDC | Bootstrap and TOC as specified (version handling, section table) | implemented |
+| USDC | Spec-conformant `TOKENS` / `STRINGS` / `FIELDS` / `FIELDSETS` / `PATHS` / `SPECS` encodings, including integer and LZ4 compression | implemented |
+| USDC | Value representation: inlined values, arrays, compressed arrays, dictionaries, list ops, time samples | implemented (splines kept as raw bytes) |
+| USDC | Crate writer with byte-stable output | implemented |
+| USDC | Open `.usdc` through `sdf::Layer` / `usd::Stage` | implemented |
+| USDC | USDA to USDC and back, lossless (`freeusd_usdcdump --from-usda` / `--usda`), checked against OpenUSD on 40 fixtures | implemented |
+| USDC | Save `sdf::Layer` edits as `.usdc` | missing |
+| USDZ | Package read (zip layout, alignment, first-layer rule) and write; open `.usdz` through `usd::Stage` | implemented (see [usdz-package.md](usdz-package.md)) |
+| USDZ | Package-relative asset paths (`pkg.usdz[inner/file]`) through the resolver | missing |
+| Asset resolution | Resolver contexts, anchored paths, package-relative paths | partial |
+| Composition | Prim index with correct strength ordering across local, inherits, variants, relocates, references, payloads, specializes | partial: new engine `freeusd::compose` matches OpenUSD on 241 of 249 random scenes (see [composition-engine.md](composition-engine.md)); `usd::Stage` specifier and value reads on file-opened stages now come from the engine |
+| Composition | List-op composition for every list-valued field | implemented in `freeusd::compose` |
+| Composition | Relocates per spec, including ancestral arcs | partial |
+| Composition | Instancing (instanceable prims, prototypes) | missing |
+| Composition | Value clips | missing |
+| Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | partial: all but clips and splines in `freeusd::compose` |
+| Stage | Load / unload payloads, population masks, edit targets that write | partial |
+| Stage | Collections and path expressions | missing |
+| Spec 1.1 | Animation splines, variable expressions | planned |
+| Compliance | Run the spec's compliance framework against FreeUSD and publish the score | missing |
+
+### Track 3: Schemas
+
+All 15 libraries now have a complete data registry (every typed and API schema with inheritance, kinds, built-in API schemas and property fallbacks), matching OpenUSD v26.11 on 109 of 109 checked prims; see [schema-registry.md](schema-registry.md). The table below tracks schema-specific behavior on top of that data.
+
+| Package | Status today | Target |
+| --- | --- | --- |
+| `usdGeom` | partial (Xformable, Imageable, Boundable, Mesh) | Every concrete and API schema: Points, BasisCurves, NurbsCurves, NurbsPatch, primitives, PointInstancer, Camera, Subset, PrimvarsAPI, ModelAPI, MotionAPI, VisibilityAPI |
+| `usdShade` | partial (Material, Shader, PreviewSurface) | NodeGraph, connectable API, MaterialBindingAPI with collections and purposes, CoordSysAPI |
+| `usdLux` | partial (six light families) | All lights, LightAPI, ShadowAPI, ShapingAPI, LightFilter, LightListAPI, MeshLightAPI, VolumeLightAPI, PortalLight |
+| `usdSkel` | partial | BindingAPI full surface, AnimQuery-equivalent evaluation, inbetween blend shapes |
+| `usdPhysics` | partial | All joints, ArticulationRootAPI, DriveAPI, LimitAPI, MaterialAPI, MeshCollisionAPI, FilteredPairsAPI, CollisionGroup |
+| `usdVol` | partial | Field3DAsset, FieldBase, VolumeFieldAsset family |
+| `usdSemantics` | partial | Full labels API |
+| `usdRender` | token-only | Settings, Product, Var, Pass |
+| `usdMedia` | token-only | SpatialAudio, AssetPreviewsAPI |
+| `usdProc` | token-only | GenerativeProcedural |
+| `usdUI` | token-only | NodeGraphNodeAPI, Backdrop, SceneGraphPrimAPI, accessibility API |
+| `usdHydra`, `usdRi`, `usdMtlx` | token-only | Schema reads only; renderer integration stays deferred |
+| Imaging (Hydra), Ndr / Sdr | intentionally deferred | Revisit after core parity |
+
+### Track 3: Bindings
+
+| Surface | Status | Target |
+| --- | --- | --- |
+| C ABI | broadest stable FFI | Every public C++ query and authoring entry point, with ownership rules documented in `freeusd.h` |
+| Python | broadest wrapper | Mirrors C++ API |
+| Go, Rust | follow validated C slices | Mirror the full C ABI |
+| D (`bindings/d`, `native/d`) | smoke slice / separate track | Mirror the full C ABI |
+| Contract test | partial: the composition engine's JSON snapshot of `tests/fixtures/compose/*_root.usda` must equal `*_root.expected.json` byte for byte in C, Python, Go, Rust and D | One fixture-driven test matrix run by every binding; CI fails when a binding lacks a C ABI entry point |
+
+## Tracking
+
+Each checklist area has a GitHub issue labelled `parity`. Close an item when its matrix row reaches `implemented`; keep the issue open while any item in the area is open.
+
+### Parity report
+
+`scripts/parity_report.py` writes one Markdown page with every measurement: the test suite,
+core roadmap status counts, the legacy-stage-vs-engine differential, and (with
+`--oracle <python with usd-core>`) the OpenUSD black-box checks for USDC, the USDA corpus,
+composition fixtures, random composition scenes and the schema registry. The random-scene
+window moves each ISO week, so successive reports cover new scenes on top of a fixed baseline.
+The recurring loop (work order step 4) runs this report weekly and posts it.
+
+```bash
+python3 -m venv /tmp/oracle && /tmp/oracle/bin/pip install usd-core
+python3 scripts/parity_report.py --oracle /tmp/oracle/bin/python --seeds 100 --out report.md
+```

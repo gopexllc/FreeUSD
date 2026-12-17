@@ -8,7 +8,7 @@ This document is the engine-embedding guide. Pair it with:
 
 ## Licensing
 
-FreeUSD library sources are **GPL-3.0-or-later**. The project is aimed especially at **GPL-3-compatible** applications such as GPL engines. Proprietary engines that cannot adopt GPLv3 for linked code still need a different USD path or a separate license.
+FreeUSD library sources are **MIT** licensed (see `LICENSE`). Open-source and proprietary engines can link FreeUSD; keep the copyright and license notice with redistributed copies.
 
 ## Recommended Integration Model
 

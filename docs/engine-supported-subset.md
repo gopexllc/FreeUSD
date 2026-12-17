@@ -1,6 +1,6 @@
 # Engine Supported Subset
 
-This document freezes the exact FreeUSD subset a GPL-compatible engine may rely on today. Treat it as the engine contract for tools, editor, and runtime.
+This document freezes the exact FreeUSD subset an engine may rely on today. Treat it as the engine contract for tools, editor, and runtime.
 
 ## Production Posture
 
