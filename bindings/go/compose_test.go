@@ -186,3 +186,21 @@ func TestVariableExpressions(t *testing.T) {
 		t.Fatalf("variant: %q", v)
 	}
 }
+
+func TestSplines(t *testing.T) {
+	want := `{"curveType":"bezier","preExtrapolation":"held","preSlope":0,"postExtrapolation":"held","postSlope":0,"innerLoop":null,"knots":[{"time":0,"value":0,"preValue":null,"interpolation":"linear","preWidth":0,"preSlope":0,"postWidth":0,"postSlope":0,"preAlgorithm":"none","postAlgorithm":"none"},{"time":10,"value":10,"preValue":null,"interpolation":"held","preWidth":0,"preSlope":0,"postWidth":0,"postSlope":0,"preAlgorithm":"none","postAlgorithm":"none"}],"values":[5,0]}`
+	if got := EvaluateSplineJSON("double", "{ 0: 0; post linear, 10: 10 }", []float64{5, -1}); got != want {
+		t.Fatalf("spline json: %s", got)
+	}
+	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "splines.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if v, ok := s.ValueAtTimeJSON("/P.a", 1); !ok || v != "0.5" {
+		t.Fatalf("spline a: %q", v)
+	}
+	if v, ok := s.ValueAtTimeJSON("/P.r", -1); !ok || v != "2" {
+		t.Fatalf("spline r: %q", v)
+	}
+}

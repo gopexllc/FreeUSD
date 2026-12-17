@@ -121,6 +121,10 @@ def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
     _, out = run([sys.executable, "scripts/varexpr_openusd_conformance.py", dump, "--seeds", "100",
                   "--oracle-python", oracle], timeout=7200)
     rows.append(("Variable expressions and scenes", last_match(r"^varexpr: (.*)$", out) or "did not finish"))
+    _, out = run([sys.executable, "scripts/spline_openusd_conformance.py", os.path.dirname(os.path.dirname(dump)),
+                  "--seeds", "200", "--python", oracle], timeout=7200)
+    for kind in ("values", "text", "crate_in", "crate_out"):
+        rows.append((f"Splines: {kind}", last_match(r"^%s +(.*)$" % kind, out) or "did not finish"))
 
     _, out = run([oracle, "-I", "scripts/schema_openusd_conformance.py", dump])
     rows.append(("Schema registry vs OpenUSD", last_match(r"^schemas: (.*)$", out) or "did not finish"))

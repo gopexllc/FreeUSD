@@ -1650,6 +1650,15 @@ pub fn evaluate_variable_expression_json(expression: &str, variables_usda: &str)
     take_c_string(unsafe { freeusd_evaluate_variable_expression_json_utf8(e.as_ptr(), v.as_ptr()) })
 }
 
+/// Parse spline text (the "{ ... }" after ".spline =") for an attribute of type `type_name`
+/// (double, float, half or timecode) and evaluate it at `times`. JSON with the parsed spline
+/// and "values" (null where there is no value), or {"error": ...}.
+pub fn evaluate_spline_json(type_name: &str, spline_usda: &str, times: &[f64]) -> Option<String> {
+    let t = CString::new(type_name).ok()?;
+    let s = CString::new(spline_usda).ok()?;
+    take_c_string(unsafe { freeusd_spline_evaluate_json_utf8(t.as_ptr(), s.as_ptr(), times.as_ptr(), times.len()) })
+}
+
 /// True for package-relative paths ("outer[inner]").
 pub fn is_package_relative_path(path: &str) -> bool {
     match CString::new(path) {
@@ -3915,6 +3924,12 @@ extern "C" {
         attr_path_utf8: *const c_char,
         time: c_double,
     ) -> *mut c_char;
+    fn freeusd_spline_evaluate_json_utf8(
+        type_name_utf8: *const c_char,
+        spline_usda_utf8: *const c_char,
+        times: *const c_double,
+        count: usize,
+    ) -> *mut c_char;
     fn freeusd_evaluate_variable_expression_json_utf8(
         expression_utf8: *const c_char,
         variables_usda_utf8: *const c_char,
@@ -4302,6 +4317,18 @@ mod tests {
             Some("\"chair_high.usdc\"")
         );
         assert_eq!(stage.value_at_time_json("/P.c", 0.0).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn splines() {
+        assert_eq!(
+            evaluate_spline_json("double", "{ 0: 0; post linear, 10: 10 }", &[5.0, -1.0]).as_deref(),
+            Some(r#"{"curveType":"bezier","preExtrapolation":"held","preSlope":0,"postExtrapolation":"held","postSlope":0,"innerLoop":null,"knots":[{"time":0,"value":0,"preValue":null,"interpolation":"linear","preWidth":0,"preSlope":0,"postWidth":0,"postSlope":0,"preAlgorithm":"none","postAlgorithm":"none"},{"time":10,"value":10,"preValue":null,"interpolation":"held","preWidth":0,"preSlope":0,"postWidth":0,"postSlope":0,"preAlgorithm":"none","postAlgorithm":"none"}],"values":[5,0]}"#)
+        );
+        let root = fixture_path("compose/splines.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert_eq!(stage.value_at_time_json("/P.a", 1.0).as_deref(), Some("0.5"));
+        assert_eq!(stage.value_at_time_json("/P.r", -1.0).as_deref(), Some("2"));
     }
 
     #[test]

@@ -15,6 +15,7 @@
 #include <sstream>
 
 #include "freeusd/usdc/usdaImport.hpp"
+#include "freeusd/usdc/spline.hpp"
 #include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/usdz/package.hpp"
 
@@ -1647,6 +1648,32 @@ Value Lerp(const Value& a, const Value& b, double u) {
 }
 
 // Value of a time-sample map at a layer time; false when the result is blocked.
+// Spline opinion at stage time \p time through layer offset \p off: true with a value,
+// false where the spline has none (value blocks, empty splines).
+bool SplineAt(const Value& sp, const LayerOffset& off, double time, Value* out) {
+  freeusd::usdc::Spline s;
+  if (!freeusd::usdc::DecodeSpline(sp, &s)) return false;
+  double v = 0;
+  if (!freeusd::usdc::EvaluateSpline(s, off.Invert(time), &v)) return false;
+  Value r;
+  if (s.time_valued) {
+    r.type = ValueType::TimeCode;
+    v = off.Apply(v);
+  } else if (s.value_type == freeusd::usdc::SplineValueType::Float) {
+    r.type = ValueType::Float;
+    v = static_cast<float>(v);
+  } else if (s.value_type == freeusd::usdc::SplineValueType::Half) {
+    r.type = ValueType::Half;
+    v = static_cast<double>(static_cast<float>(v));
+    v = freeusd::usdc::RoundToHalf(v);
+  } else {
+    r.type = ValueType::Double;
+  }
+  r.reals = {v};
+  *out = std::move(r);
+  return true;
+}
+
 bool SampleAt(const freeusd::usdc::TimeSamples& ts, double t, Value* out) {
   const auto& times = ts.times;
   if (times.empty()) return false;
@@ -2012,6 +2039,7 @@ bool ComposedStage::ResolveAtTime(const std::string& attr_path, double time, Val
       const Value* ts = src.layer->FindField(src.path, "timeSamples");
       if (ts && ts->time_samples && !ts->time_samples->times.empty())
         return SampleAt(*ts->time_samples, src.offset.Invert(time), out);
+      if (const Value* sp = src.layer->FindField(src.path, "spline")) return SplineAt(*sp, src.offset, time, out);
       const Value* v = src.layer->FindField(src.path, "default");
       if (v) {
         if (v->type == ValueType::ValueBlock) return false;
@@ -2026,6 +2054,7 @@ bool ComposedStage::ResolveAtTime(const std::string& attr_path, double time, Val
     if (ts && ts->time_samples && !ts->time_samples->times.empty()) {
       return SampleAt(*ts->time_samples, op.offset.Invert(time), out);
     }
+    if (const Value* sp = op.layer->FindField(op.path, "spline")) return SplineAt(*sp, op.offset, time, out);
     const Value* v = op.layer->FindField(op.path, "default");
     if (v) {
       if (v->type == ValueType::ValueBlock) return false;
@@ -2054,7 +2083,7 @@ std::vector<double> ComposedStage::ResolveTimeSamples(const std::string& attr_pa
         for (double t : ts->time_samples->times) out.push_back(src.offset.Apply(t));
         return out;
       }
-      if (src.layer->FindField(src.path, "default")) return {};
+      if (src.layer->FindField(src.path, "spline") || src.layer->FindField(src.path, "default")) return {};
     }
     return {};
   }
@@ -2065,7 +2094,7 @@ std::vector<double> ComposedStage::ResolveTimeSamples(const std::string& attr_pa
       for (double t : ts->time_samples->times) out.push_back(op.offset.Apply(t));
       return out;
     }
-    if (op.layer->FindField(op.path, "default")) return {};
+    if (op.layer->FindField(op.path, "spline") || op.layer->FindField(op.path, "default")) return {};
   }
   return {};
 }
@@ -2238,7 +2267,8 @@ std::vector<std::string> ComposedStage::PropertyNames(const std::string& prim_pa
 bool ComposedStage::ResolveAtTimeOrFallback(const std::string& attr_path, double time, Value* out) const {
   // An authored value or block decides; only when no opinion has a value does the fallback apply.
   for (const auto& op : OpinionsFor(attr_path)) {
-    if (op.layer->FindField(op.path, "timeSamples") || op.layer->FindField(op.path, "default")) {
+    if (op.layer->FindField(op.path, "timeSamples") || op.layer->FindField(op.path, "spline") ||
+        op.layer->FindField(op.path, "default")) {
       return ResolveAtTime(attr_path, time, out);
     }
   }

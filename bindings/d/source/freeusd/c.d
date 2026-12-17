@@ -335,6 +335,8 @@ int freeusd_ar_split_package_relative_path_utf8(const(char)* path_utf8, int inne
     char** out_packaged);
 char* freeusd_ar_anchor_asset_path_utf8(const(char)* asset_path_utf8, const(char)* anchor_utf8);
 int freeusd_ar_asset_exists_utf8(const(char)* path_utf8);
+char* freeusd_spline_evaluate_json_utf8(const(char)* type_name_utf8, const(char)* spline_usda_utf8,
+    const(double)* times, size_t count);
 char* freeusd_evaluate_variable_expression_json_utf8(const(char)* expression_utf8, const(char)* variables_usda_utf8);
 char* freeusd_composed_stage_evaluated_value_at_time_json_utf8(const(FreeusdComposedStage)* stage,
     const(char)* attr_path_utf8, double time);

@@ -3,6 +3,7 @@
 // Specification 1.0).
 
 #include "freeusd/usdc/usdaExport.hpp"
+#include "freeusd/usdc/spline.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -212,6 +213,67 @@ std::string dictionary_text(const Dictionary* d, int depth) {
   return s + indent(depth) + "}";
 }
 
+// ---- splines (16.2.13) -----------------------------------------------------------------
+
+std::string spline_value(double v, const Spline& s) {
+  const SplineValueType t = s.value_type;
+  if (t == SplineValueType::Half || s.time_valued) {
+    if (std::isnan(v) || std::isinf(v)) return number(v, ValueType::Float);
+    char buf[32];
+    std::snprintf(buf, sizeof buf, "%g", v);
+    return buf;
+  }
+  return number(v, t == SplineValueType::Float ? ValueType::Float : ValueType::Double);
+}
+
+std::string inline_dictionary(const Dictionary* d) {
+  std::string s = "{ ";
+  bool first = true;
+  std::vector<std::size_t> order;
+  for (std::size_t i = 0; d && i < d->keys.size(); ++i) order.push_back(i);
+  std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return d->keys[a] < d->keys[b]; });
+  for (std::size_t i : order) {
+    const Value& v = d->values[i];
+    const Value& shown = (v.type == ValueType::Value || v.type == ValueType::UnregisteredValue) && v.inner ? *v.inner : v;
+    std::string body;
+    std::string type;
+    if (shown.type == ValueType::Dictionary) {
+      type = "dictionary";
+      body = inline_dictionary(shown.dictionary.get());
+    } else {
+      type = UsdaTypeName(shown);
+      if (type.empty()) continue;
+      body = value_text(shown, 0);
+    }
+    if (!first) s += "; ";
+    first = false;
+    s += type + " " + key(d->keys[i]) + " = " + body;
+  }
+  return s + " }";
+}
+
+std::string extrap_text(SplineExtrap m, double slope) {
+  switch (m) {
+    case SplineExtrap::ValueBlock: return "none";
+    case SplineExtrap::Held: return "held";
+    case SplineExtrap::Linear: return "linear";
+    case SplineExtrap::Sloped: return "sloped(" + number(slope, ValueType::Double) + ")";
+    case SplineExtrap::LoopRepeat: return "loop repeat";
+    case SplineExtrap::LoopReset: return "loop reset";
+    case SplineExtrap::LoopOscillate: return "loop oscillate";
+  }
+  return "held";
+}
+
+std::string tangent_text(const Spline& s, double width, double slope, SplineTangentAlgorithm algo) {
+  std::string r = "(";
+  if (!s.hermite) r += number(width, ValueType::Double) + ", ";
+  r += spline_value(slope, s);
+  if (algo == SplineTangentAlgorithm::AutoEase) r += ", autoEase";
+  else if (algo == SplineTangentAlgorithm::Custom) r += ", custom";
+  return r + ")";
+}
+
 // ---- documents --------------------------------------------------------------------------
 
 class Exporter {
@@ -221,7 +283,13 @@ class Exporter {
   }
 
   std::string Run() {
-    os_ << "#usda 1.0\n";
+    bool v11 = false;
+    for (const auto& s : doc_.specs) {
+      const Value* sp = s.FindField("spline");
+      Spline parsed;
+      if (sp && DecodeSpline(*sp, &parsed) && SplineNeedsUsda11(parsed)) v11 = true;
+    }
+    os_ << (v11 ? "#usda 1.1\n" : "#usda 1.0\n");
     const Spec* root = Find("/");
     if (root) LayerMetadata(*root);
     if (const Value* order = root ? root->FindField("primOrder") : nullptr) {
@@ -527,6 +595,7 @@ class Exporter {
     const Value* samples = nullptr;
     const Value* conns = nullptr;
     const Value* targets = nullptr;
+    const Value* spline = nullptr;
     for (const auto& f : spec->fields) {
       const std::string& n = f.name;
       if (n == "custom" || n == "variability" || n == "typeName") continue;
@@ -534,7 +603,7 @@ class Exporter {
       else if (n == "timeSamples") samples = &f.value;
       else if (n == "connectionPaths") conns = &f.value;
       else if (n == "targetPaths") targets = &f.value;
-      else if (n == "spline") Skip(p + ".spline");
+      else if (n == "spline") spline = &f.value;
       else if (n == "targetChildren" || n == "connectionChildren") continue;
       else meta.push_back(Metadata(n, f.value, depth + 1));
     }
@@ -564,6 +633,11 @@ class Exporter {
             << value_text(samples->time_samples->values[i], depth + 1) << ",\n";
       }
       os_ << indent(depth) << "}\n";
+    }
+    if (spline) {
+      Spline s;
+      if (DecodeSpline(*spline, &s)) os_ << indent(depth) << plain << ".spline = " << FormatSplineText(s, depth) << "\n";
+      else Skip(p + ".spline");
     }
     if (conns && conns->list_op) {
       os_ << indent(depth) << ListOpLines("", *conns, depth, plain + ".connect") << "\n";
@@ -622,6 +696,39 @@ std::string UsdaTypeName(const Value& v) {
     default: return std::string();
   }
   return v.is_array ? base + "[]" : base;
+}
+
+std::string FormatSplineText(const Spline& s, int depth) {
+  std::string out = "{\n";
+  const std::string in = indent(depth + 1);
+  bool any_curve = false;
+  for (std::size_t i = 0; i + 1 < s.knots.size(); ++i) any_curve = any_curve || s.knots[i].next_interp == SplineInterp::Curve;
+  if (s.hermite) out += in + "hermite,\n";
+  else if (any_curve) out += in + "bezier,\n";
+  if (s.pre_extrap != SplineExtrap::Held) out += in + "pre: " + extrap_text(s.pre_extrap, s.pre_slope) + ",\n";
+  if (s.post_extrap != SplineExtrap::Held) out += in + "post: " + extrap_text(s.post_extrap, s.post_slope) + ",\n";
+  if (s.has_inner_loop) {
+    out += in + "loop: (" + number(s.loop_start, ValueType::Double) + ", " + number(s.loop_end, ValueType::Double) + ", " +
+           std::to_string(s.num_pre_loops) + ", " + std::to_string(s.num_post_loops) + ", " +
+           number(s.loop_value_offset, ValueType::Double) + "),\n";
+  }
+  for (std::size_t i = 0; i < s.knots.size(); ++i) {
+    const SplineKnot& k = s.knots[i];
+    std::string line = in + number(k.time, ValueType::Double) + ": ";
+    if (k.dual_valued) line += spline_value(k.pre_value, s) + " & ";
+    line += spline_value(k.value, s);
+    if (i == 0 || s.knots[i - 1].next_interp == SplineInterp::Curve)
+      line += "; pre " + tangent_text(s, k.pre_width, k.pre_slope, k.pre_algorithm);
+    switch (k.next_interp) {
+      case SplineInterp::ValueBlock: line += "; post none"; break;
+      case SplineInterp::Held: line += "; post held"; break;
+      case SplineInterp::Linear: line += "; post linear"; break;
+      case SplineInterp::Curve: line += "; post curve " + tangent_text(s, k.post_width, k.post_slope, k.post_algorithm); break;
+    }
+    if (k.custom_data && !k.custom_data->keys.empty()) line += "; " + inline_dictionary(k.custom_data.get());
+    out += line + ",\n";
+  }
+  return out + indent(depth) + "}";
 }
 
 std::string FormatUsdaValue(const Value& value) { return value_text(value, 0); }

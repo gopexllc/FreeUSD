@@ -2557,6 +2557,21 @@ func EvaluateVariableExpressionJSON(expression, variablesUSDA string) string {
 	return takeString(C.freeusd_evaluate_variable_expression_json_utf8(ce, cv))
 }
 
+// EvaluateSplineJSON parses spline text (the "{ ... }" after ".spline =") for an attribute of
+// type typeName (double, float, half or timecode) and evaluates it at times. Returns JSON with
+// the parsed spline and "values" (null where there is no value), or {"error": ...}.
+func EvaluateSplineJSON(typeName, splineUSDA string, times []float64) string {
+	ct := C.CString(typeName)
+	defer C.free(unsafe.Pointer(ct))
+	cs := C.CString(splineUSDA)
+	defer C.free(unsafe.Pointer(cs))
+	var tp *C.double
+	if len(times) > 0 {
+		tp = (*C.double)(unsafe.Pointer(&times[0]))
+	}
+	return takeString(C.freeusd_spline_evaluate_json_utf8(ct, cs, tp, C.size_t(len(times))))
+}
+
 // SchemaJSON is JSON with the schema fields added per prim ("isA", "propertyNames",
 // "schemaValues"); same text as the C, Python, Rust and D bindings.
 func (s *ComposedStage) SchemaJSON() (string, error) {

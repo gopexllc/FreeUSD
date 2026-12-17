@@ -1388,6 +1388,16 @@ FREEUSD_C_API char* freeusd_evaluate_variable_expression_json_utf8(const char* e
                                                                   const char* variables_usda_utf8);
 
 /**
+ * Parse spline text (the "{ ... }" after ".spline =") for an attribute of type
+ * \p type_name_utf8 ("double", "float", "half" or "timecode") and evaluate it at \p count
+ * times. Returns JSON {"curveType", "preExtrapolation", "postExtrapolation", "innerLoop",
+ * "knots": [...], "values": [...]} with null where the spline has no value, or
+ * {"error": "..."}; free with freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_spline_evaluate_json_utf8(const char* type_name_utf8, const char* spline_usda_utf8,
+                                                      const double* times, size_t count);
+
+/**
  * Like freeusd_composed_stage_value_at_time_json_utf8, with variable expressions in asset
  * values evaluated using the expressionVariables of the layer stack that authored the value.
  */

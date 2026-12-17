@@ -811,6 +811,13 @@ string evaluateVariableExpressionJson(string expression, string variablesUsda = 
     return takeOwnedCString(freeusd_evaluate_variable_expression_json_utf8(expression.toStringz, variablesUsda.toStringz));
 }
 
+/// Parse spline text (the "{ ... }" after ".spline =") for an attribute of type typeName and
+/// evaluate it at times. JSON with the parsed spline and "values" (null where there is none).
+string evaluateSplineJson(string typeName, string splineUsda, const(double)[] times) {
+    return takeOwnedCString(freeusd_spline_evaluate_json_utf8(typeName.toStringz, splineUsda.toStringz,
+        times.ptr, times.length));
+}
+
 /// True for package-relative paths ("outer[inner]").
 bool isPackageRelativePath(string path) {
     return freeusd_ar_is_package_relative_path_utf8(path.toStringz) != 0;
@@ -877,6 +884,10 @@ unittest {
     assert(anchorAssetPath("../t.png", "/x/a.usdz[b.usdz[sub/c.usda]]") == "/x/a.usdz[b.usdz[t.png]]");
     assert(isPackageRelativePath("a.usdz[b]") && !isPackageRelativePath("a[b]c"));
     assert(evaluateVariableExpressionJson("`\"${A}/f\"`", "{ string A = \"x\" }") == `{"value":"x/f","errors":[]}`);
+    assert(evaluateSplineJson("double", "{ 0: 0; post linear, 10: 10 }", [5.0, -1.0]) == `{"curveType":"bezier","preExtrapolation":"held","preSlope":0,"postExtrapolation":"held","postSlope":0,"innerLoop":null,"knots":[{"time":0,"value":0,"preValue":null,"interpolation":"linear","preWidth":0,"preSlope":0,"postWidth":0,"postSlope":0,"preAlgorithm":"none","postAlgorithm":"none"},{"time":10,"value":10,"preValue":null,"interpolation":"held","preWidth":0,"preSlope":0,"postWidth":0,"postSlope":0,"preAlgorithm":"none","postAlgorithm":"none"}],"values":[5,0]}`);
+    auto sp = ComposedStage.open("../../tests/fixtures/compose/splines.usda");
+    assert(sp.valueAtTimeJson("/P.a", 1.0) == "0.5");
+    sp.close();
     auto ex = ComposedStage.open("../../tests/fixtures/compose/expr_root.usda");
     assert(ex.evaluatedValueAtTimeJson("/P.model", 0.0) == `"chair_high.usdc"`);
     assert(ex.valueAtTimeJson("/P.c", 0.0) == "1");

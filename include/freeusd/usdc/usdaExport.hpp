@@ -14,8 +14,9 @@
 
 namespace freeusd::usdc {
 
-/// Render \p doc as a USDA 1.0 document. Fields the text format cannot express (for example
-/// spline blobs) are skipped and listed in \p skipped_out when it is non-null.
+/// Render \p doc as a USDA document (1.0, or 1.1 when splines use tangent algorithms). Fields
+/// that cannot be expressed (for example undecodable spline blobs) are skipped and listed in
+/// \p skipped_out when it is non-null.
 FREEUSD_API std::string ExportToUsda(const CrateDocument& doc, std::vector<std::string>* skipped_out = nullptr);
 
 /// USDA literal for one value, e.g. ``(1, 2, 3)`` or ``[@a.png@, @b.png@]``.
