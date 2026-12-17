@@ -1,0 +1,46 @@
+#usda 1.0
+
+def Xform "Room"
+{
+    def "ChairA" (
+        instanceable = true
+        prepend references = @./instance_asset.usda@</Chair>
+    )
+    {
+        float height = 5
+        over "Seat"
+        {
+            float width = 9
+        }
+    }
+
+    def "ChairB" (
+        instanceable = true
+        prepend references = @./instance_asset.usda@</Chair>
+    )
+    {
+    }
+
+    def "ChairBlue" (
+        instanceable = true
+        prepend references = @./instance_asset.usda@</Chair>
+        variants = { string color = "blue" }
+    )
+    {
+    }
+
+    def "NotInstanced" (
+        prepend references = @./instance_asset.usda@</Chair>
+    )
+    {
+    }
+
+    def "NoArcs" (
+        instanceable = true
+    )
+    {
+        def "Kid"
+        {
+        }
+    }
+}

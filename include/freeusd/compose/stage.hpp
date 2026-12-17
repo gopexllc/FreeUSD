@@ -116,6 +116,13 @@ struct PrimIndexNode {
   bool culled = false;      ///< Cut off: a cycle found once grafted under its parent.
   bool implies_nothing = false;  ///< Its implied class arc was a cycle; propagate no further.
   bool ancestral = false;   ///< Copied from the parent prim's index.
+  /// Specializes arcs live at the root of the index. For a node moved or copied there (and for
+  /// an implied specialize), the node it stands for; -1 otherwise.
+  int origin = -1;
+  /// For an inert specializes placeholder: the copy at the root that took its subtree.
+  int propagated_copy = -1;
+  /// For a class arc already implied across a layer stack boundary: the implied node.
+  int implied_to = -1;
 };
 
 struct PrimIndex {
@@ -149,7 +156,12 @@ struct ComposedPrim {
   std::vector<std::string> children;
   std::vector<std::string> properties;
   bool active = true;
+  /// An instance: instanceable with composition arcs. Its children are not populated on the
+  /// stage; they live under \ref prototype and are reached through instance proxy paths.
   bool instance = false;
+  std::string prototype;  ///< For an instance: its prototype's path ("/__Prototype_N").
+  /// For a prim in a prototype: the instance path the prototype was built from ("" otherwise).
+  std::string prototype_source;
   int parent = -1;
 };
 
@@ -164,8 +176,18 @@ class FREEUSD_API ComposedStage {
 
   /// All populated prims in depth-first order (the pseudo-root "/" first). Inactive prims are
   /// listed; their descendants are not.
+  /// Prototypes follow, each with its descendants.
   const std::vector<ComposedPrim>& Prims() const noexcept { return prims_; }
+  /// A populated prim, a prototype prim, or (for a path below an instance) the prototype prim
+  /// that the instance proxy at \p path stands for.
   const ComposedPrim* GetPrim(const std::string& path) const noexcept;
+
+  /// Prototype root paths ("/__Prototype_1", ...), in the order they were created.
+  const std::vector<std::string>& Prototypes() const noexcept { return prototypes_; }
+
+  /// For a path below an instance (an instance proxy), the same path in the prototype;
+  /// otherwise \p path unchanged.
+  std::string ProxyToPrototype(const std::string& path) const;
 
   /// Composition errors found while composing.
   const std::vector<std::string>& Errors() const noexcept { return errors_; }
@@ -236,6 +258,7 @@ class FREEUSD_API ComposedStage {
   const LayerStack* root_stack_ = nullptr;
   std::vector<ComposedPrim> prims_;
   std::unordered_map<std::string, std::size_t> prim_index_;
+  std::vector<std::string> prototypes_;
   std::vector<std::string> errors_;
   std::shared_ptr<Impl> impl_;
 };

@@ -66,15 +66,41 @@ Observed OpenUSD behavior was followed where the specification's pseudo code dif
 - Path maps: a pair never maps into a region that a deeper pair of the same map targets, which
   keeps every map one-to-one.
 
+## Instancing
+
+Follows OpenUSD's observable behavior (the spec leaves instancing to the runtime):
+
+- A prim is an instance when it is `instanceable` and its prim index has at least one arc
+  introduced at the prim itself (not copied from an ancestor) whose subtree brings in specs.
+- Instances with the same key share a prototype `/__Prototype_N`. The key is those arcs (type,
+  target site, time offset) plus every authored variant selection, even for variant sets the
+  prim does not have. Prototype numbering is not part of the contract; OpenUSD's is not stable.
+- An instance keeps its own local opinions but has no children. A prototype root is a `def`
+  with no properties, metadata or variants; its children come only from the arcs that made it
+  an instance.
+- Inside a prototype the instance's local opinions, arcs those opinions author on descendants,
+  and arcs copied down from the instance's ancestors do not contribute. Nested instances get
+  their own prototypes after the stage namespace.
+- Paths below an instance (instance proxies) resolve through the prototype:
+  `ComposedStage::GetPrim` and value reads fall back to `ProxyToPrototype`.
+
 ## Status
 
-- Hand-written fixtures in `tests/fixtures/compose`: 5 of 5 match OpenUSD
+- Hand-written fixtures in `tests/fixtures/compose`: 7 of 7 match OpenUSD
   (`tests/compose_stage_test.cpp` checks them without OpenUSD).
 - Random generated scenes (sublayers with offsets, every arc type, variants, cycles, nested
-  namespaces): 241 of 249 match OpenUSD on seeds 0 to 248.
-- Known gaps behind the remaining 8: specializes reached through references are not yet moved
-  to the root of the index the way OpenUSD orders them, implied class arcs in deeply nested
-  graphs, and OpenUSD culling arcs whose whole subtree has no specs, which can change what
-  namespace descendants see.
-- Not yet: instancing, value clips, splines, population masks, collections; routing the rest of
+  namespaces): 242 of 249 match OpenUSD on seeds 0 to 248.
+- Specializes are moved to the root of the prim index the way OpenUSD does it: a specialize
+  found below the root leaves an inert placeholder and its subtree moves to a copy at the root;
+  implied class arcs carry whole class trees (a class arc below an implied class node is implied
+  below that node); root specializes are ordered by the arc they stand for, implied (stronger
+  layer stack) copies first.
+- Known gaps behind the remaining 7: implied class arcs that are cycles for a prim but not for
+  its namespace children, deeply nested implied arcs, and OpenUSD culling arcs whose whole
+  subtree has no specs, which can change what namespace descendants see.
+- Instancing (`--instancing` in the conformance script adds `instanceable = true` to random
+  prims): 56 of 60 random scenes match OpenUSD on seeds 0 to 59, including prototype sharing,
+  nested instances and instance proxies. Two of the four misses are the composition gaps above;
+  the other two are instances nested two prototypes deep.
+- Not yet: value clips, splines, population masks, collections; routing the rest of
   `usd::Stage` (prim listing, metadata, edits) and the schema helpers through the engine.

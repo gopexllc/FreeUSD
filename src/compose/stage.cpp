@@ -6,6 +6,8 @@
 #include "freeusd/compose/schemaRegistry.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <map>
 #include <cmath>
 #include <fstream>
 #include <functional>
@@ -108,6 +110,9 @@ std::string ReplacePrefix(const std::string& p, const std::string& from, const s
 }
 
 // Apply the longest matching (source -> target) pair; empty when none matches.
+using Pairs = std::vector<std::pair<std::string, std::string>>;
+Pairs ComposeMaps(const Pairs& outer, const Pairs& inner);
+
 std::string MapThrough(const std::vector<std::pair<std::string, std::string>>& pairs, const std::string& p) {
   const std::pair<std::string, std::string>* best = nullptr;
   for (const auto& pr : pairs) {
@@ -539,11 +544,16 @@ struct ComposedStage::Impl {
         r.children.clear();
         for (int c : n.children) r.children.push_back(c + base);
         r.inert = r.inert || n.inert;
+        r.propagated_copy = n.propagated_copy >= 0 ? n.propagated_copy + base : -1;
+        r.implied_to = n.implied_to >= 0 ? n.implied_to + base : -1;
         n = r;
         n.parent = attach_parent;
       } else {
         n.parent += base;
         for (int& c : n.children) c += base;
+        if (n.origin >= 0) n.origin += base;
+        if (n.propagated_copy >= 0) n.propagated_copy += base;
+        if (n.implied_to >= 0) n.implied_to += base;
         n.offset = root_as.offset.Compose(n.offset);
         // Depths count from the root of the index they now live in: an arc on the target prim
         // itself was introduced where this arc was.
@@ -566,6 +576,20 @@ struct ComposedStage::Impl {
         if (OnChain(*dst, attach_parent, n.stack, StripVariants(n.path))) {
           n.inert = n.culled = true;
           dst->errors.push_back("cyclic " + std::string(ArcTypeName(n.arc)) + " to <" + n.path + ">");
+        }
+      }
+      // A specialize copy stands for its placeholder: when that was cut off, so is the copy.
+      for (bool changed = true; changed;) {
+        changed = false;
+        for (std::size_t i = static_cast<std::size_t>(base); i < dst->nodes.size(); ++i) {
+          PrimIndexNode& n = dst->nodes[i];
+          if (n.culled) continue;
+          const bool origin_culled = n.origin >= 0 && dst->nodes[static_cast<std::size_t>(n.origin)].culled;
+          const bool parent_culled = n.parent >= 0 && dst->nodes[static_cast<std::size_t>(n.parent)].culled;
+          if (origin_culled || parent_culled) {
+            n.inert = n.culled = true;
+            changed = true;
+          }
         }
       }
     }
@@ -619,6 +643,7 @@ struct ComposedStage::Impl {
       const std::size_t before = idx->nodes.size();
       PropagateImplied(idx);
       for (; evaluated < idx->nodes.size(); ++evaluated) EvaluateArcs(idx, static_cast<int>(evaluated), depth);
+      PropagateSpecializes(idx);
       if (!defer) Order(idx), Variants(idx, depth);
       if (idx->nodes.size() == before && evaluated == idx->nodes.size()) break;
     }
@@ -782,17 +807,35 @@ struct ComposedStage::Impl {
     for (int c : std::vector<int>(n.children)) Cull(idx, c);
   }
 
+  // The implied node standing for class node \p a in a stronger layer stack, if any. A copy of a
+  // propagated specialize stands where its origin stands.
+  static int Counterpart(const PrimIndex& idx, int a) {
+    const auto& n = idx.nodes[static_cast<std::size_t>(a)];
+    if (n.implied_to >= 0) return n.implied_to;
+    if (n.origin >= 0 && n.arc == ArcType::Specialize && !n.implied) return Counterpart(idx, n.origin);
+    return -1;
+  }
+
   // Inherit and specialize arcs found inside other layer stacks imply the same arc (mapped
-  // into each introducing namespace) in every layer stack up to the root.
+  // into the introducing namespace) in the stronger layer stack. A class arc beneath a class
+  // node that was itself implied is implied beneath that implied node, so whole class trees
+  // carry over. The implied node is in turn implied further up in a later round.
   void PropagateImplied(PrimIndex* idx) {
     const std::size_t count = idx->nodes.size();
     for (std::size_t i = 0; i < count; ++i) {
       const PrimIndexNode x = idx->nodes[i];
       if ((x.arc != ArcType::Inherit && x.arc != ArcType::Specialize) || x.parent < 0 || x.culled ||
-          x.implies_nothing) {
+          x.implies_nothing || x.implied_to >= 0) {
         continue;
       }
+      // A copy at the root implies from where its origin was authored.
+      if (x.origin >= 0 && x.arc == ArcType::Specialize && !x.implied) continue;
       int a = x.parent;  // node where the class arc was authored
+      if (idx->nodes[static_cast<std::size_t>(a)].origin >= 0 &&
+          idx->nodes[static_cast<std::size_t>(a)].arc == ArcType::Specialize && !idx->nodes[static_cast<std::size_t>(a)].implied) {
+        a = idx->nodes[static_cast<std::size_t>(a)].origin;
+      }
+      const int counterpart = Counterpart(*idx, x.parent);
       std::string cls = x.path;
       std::string site = idx->nodes[static_cast<std::size_t>(a)].path;
       for (int b = a; idx->nodes[static_cast<std::size_t>(b)].parent >= 0;) {
@@ -805,8 +848,11 @@ struct ComposedStage::Impl {
         site = mapped_site;
         const PrimIndexNode& un = idx->nodes[static_cast<std::size_t>(up)];
         if (un.stack != bn.stack) {
-          // Crossing into another layer stack: imply the arc on the introducing node.
-          if (OnChain(*idx, up, un.stack, cls)) {
+          // Crossing into another layer stack: imply the arc there, beneath the implied
+          // counterpart of the class node it hangs from when there is one.
+          const int dest = counterpart >= 0 ? counterpart : up;
+          const PrimIndexNode& dn = idx->nodes[static_cast<std::size_t>(dest)];
+          if (OnChain(*idx, dest, dn.stack, cls)) {
             // The implied class is the prim itself or its ancestor or descendant there: that
             // implied arc is a cycle. The originating arc stays, but implies nothing more (also
             // for namespace descendants, which copy this node).
@@ -814,12 +860,72 @@ struct ComposedStage::Impl {
             idx->nodes[i].implies_nothing = true;
             break;
           }
-          if (!HasChild(*idx, up, un.stack, cls, x.arc)) {
-            AddArc(idx, up, un.stack, cls, x.arc, un.path, LayerOffset{}, x.namespace_depth, x.sibling_order, true, true);
+          int made = FindChild(*idx, dest, dn.stack, cls, x.arc);
+          if (made < 0) {
+            made = AddArc(idx, dest, dn.stack, cls, x.arc, dn.path, LayerOffset{}, x.namespace_depth, x.sibling_order,
+                          true, true);
+            if (x.arc == ArcType::Specialize) idx->nodes[static_cast<std::size_t>(made)].origin = static_cast<int>(i);
           }
+          idx->nodes[i].implied_to = made;
+          break;
         }
         b = up;
       }
+    }
+  }
+
+  static int FindChild(const PrimIndex& idx, int ni, const LayerStack* st, const std::string& path, ArcType arc) {
+    for (int c : idx.nodes[static_cast<std::size_t>(ni)].children) {
+      const auto& cn = idx.nodes[static_cast<std::size_t>(c)];
+      if (cn.stack == st && cn.path == path && cn.arc == arc) return c;
+    }
+    return -1;
+  }
+
+  // Specializes are weaker than every other arc wherever they are authored, so every
+  // specialize node below the root moves to the root: a fresh one leaves an inert placeholder
+  // behind and its subtree moves to a copy at the root; a copy grafted below the root (from
+  // another prim's index) moves up itself.
+  void PropagateSpecializes(PrimIndex* idx) {
+    for (std::size_t i = 0; i < idx->nodes.size(); ++i) {
+      const PrimIndexNode x = idx->nodes[i];
+      if (x.arc != ArcType::Specialize || x.parent <= 0 || x.culled || x.propagated_copy >= 0) continue;
+      if (x.inert && x.origin < 0) continue;
+      // Map from this node's namespace to the root's.
+      Pairs f = x.map_to_parent;
+      Pairs fc = x.class_map_to_parent;
+      for (int k = x.parent; k > 0; k = idx->nodes[static_cast<std::size_t>(k)].parent) {
+        f = ComposeMaps(idx->nodes[static_cast<std::size_t>(k)].map_to_parent, f);
+        fc = ComposeMaps(idx->nodes[static_cast<std::size_t>(k)].class_map_to_parent, fc);
+      }
+      auto& parent_children = idx->nodes[static_cast<std::size_t>(x.parent)].children;
+      if (x.origin >= 0 && !x.implied) {
+        // An existing copy: move it.
+        parent_children.erase(std::remove(parent_children.begin(), parent_children.end(), static_cast<int>(i)),
+                              parent_children.end());
+        PrimIndexNode& n = idx->nodes[i];
+        n.parent = 0;
+        n.map_to_parent = f;
+        n.class_map_to_parent = fc;
+        idx->nodes[0].children.push_back(static_cast<int>(i));
+        continue;
+      }
+      PrimIndexNode copy = x;
+      copy.parent = 0;
+      copy.map_to_parent = f;
+      copy.class_map_to_parent = fc;
+      copy.origin = static_cast<int>(i);
+      copy.implied = false;
+      copy.implied_to = -1;
+      copy.propagated_copy = -1;
+      const int ci = static_cast<int>(idx->nodes.size());
+      for (int c : copy.children) idx->nodes[static_cast<std::size_t>(c)].parent = ci;
+      idx->nodes.push_back(copy);
+      idx->nodes[0].children.push_back(ci);
+      PrimIndexNode& ph = idx->nodes[i];
+      ph.children.clear();
+      ph.inert = true;
+      ph.propagated_copy = ci;
     }
   }
 
@@ -912,35 +1018,61 @@ struct ComposedStage::Impl {
       });
     }
     idx->strength_order.clear();
-    std::vector<int> deferred;
-    std::function<void(int)> visit = [&](int k) {
+    // Specializes come after everything else. A specialize at the root that stands for a node
+    // elsewhere (a propagated copy, or an implied specialize) is placed right after the node it
+    // stands for is reached; every deferred specialize is followed at once by what it defers.
+    // An implied specialize stands for the arc it was implied from; follow those links to the
+    // authored arc, counting how many layer stacks up the node is.
+    auto source = [&](int k, int* hops) {
+      *hops = 0;
+      while (true) {
+        const auto& kn = idx->nodes[static_cast<std::size_t>(k)];
+        if (!(kn.implied && kn.arc == ArcType::Specialize && kn.origin >= 0)) return k;
+        k = kn.origin;
+        ++*hops;
+      }
+    };
+    std::map<int, std::vector<std::pair<int, int>>> by_origin;  // source -> (hops, node)
+    for (int c : idx->nodes.empty() ? std::vector<int>{} : idx->nodes[0].children) {
+      const auto& cn = idx->nodes[static_cast<std::size_t>(c)];
+      if (cn.arc != ArcType::Specialize || cn.origin < 0) continue;
+      int hops = 0;
+      const int src = source(cn.implied ? c : cn.origin, &hops);
+      by_origin[src].push_back({hops, c});
+    }
+    std::map<int, std::vector<int>> placed;
+    for (auto& [o, list] : by_origin) {
+      // Stronger layer stacks (more implied hops) first, then the authored arc's copy.
+      std::stable_sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+      for (const auto& pr : list) placed[o].push_back(pr.second);
+    }
+    std::vector<char> seen(idx->nodes.size(), 0);
+    std::function<std::vector<int>(int)> visit = [&](int k) {
+      std::vector<int> deferred;
+      if (seen[static_cast<std::size_t>(k)]) return deferred;
+      seen[static_cast<std::size_t>(k)] = 1;
       idx->strength_order.push_back(k);
       for (int c : idx->nodes[static_cast<std::size_t>(k)].children) {
-        if (idx->nodes[static_cast<std::size_t>(c)].arc == ArcType::Specialize) {
+        const auto& cn = idx->nodes[static_cast<std::size_t>(c)];
+        if (cn.arc == ArcType::Specialize) {
+          if (k == 0 && cn.origin >= 0) continue;  // placed by its origin
           deferred.push_back(c);
           continue;
         }
-        visit(c);
+        auto sub = visit(c);
+        deferred.insert(deferred.end(), sub.begin(), sub.end());
       }
+      auto it = placed.find(k);
+      if (it != placed.end()) deferred.insert(deferred.begin(), it->second.begin(), it->second.end());
+      return deferred;
     };
-    if (!idx->nodes.empty()) visit(0);
-    // Specializes are weaker than everything else; among them, sites closer to the root
-    // layer stack come first, then authored order.
-    auto crossings = [&](int k) {
-      int n = 0;
-      for (int p = idx->nodes[static_cast<std::size_t>(k)].parent; p >= 0;) {
-        const int pp = idx->nodes[static_cast<std::size_t>(p)].parent;
-        if (pp >= 0 && idx->nodes[static_cast<std::size_t>(pp)].stack != idx->nodes[static_cast<std::size_t>(p)].stack) ++n;
-        p = pp;
-      }
-      return n;
+    std::function<void(const std::vector<int>&)> process = [&](const std::vector<int>& list) {
+      for (int c : list) process(visit(c));
     };
-    std::size_t start = 0;
-    while (start < deferred.size()) {
-      std::vector<int> batch(deferred.begin() + static_cast<std::ptrdiff_t>(start), deferred.end());
-      start = deferred.size();
-      std::stable_sort(batch.begin(), batch.end(), [&](int a, int b) { return crossings(a) < crossings(b); });
-      for (int k : batch) visit(k);
+    if (!idx->nodes.empty()) process(visit(0));
+    // Anything not reached (e.g. a copy whose origin was culled) goes last.
+    for (std::size_t k = 0; k < idx->nodes.size(); ++k) {
+      if (!seen[k]) process(visit(static_cast<int>(k)));
     }
   }
 };
@@ -1046,13 +1178,42 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
   }
   stage->root_stack_ = im.StackFor(root);
 
-  // Populate depth first.
-  std::function<void(const std::string&, int)> populate = [&](const std::string& path, int parent) {
+  // Instances with the same composition arcs share one prototype.
+  std::map<std::string, std::string> prototype_by_key;
+  struct PendingPrototype { std::string proto, source; int outer_depth; };
+  std::vector<PendingPrototype> pending_prototypes;
+
+  // Populate depth first. \p source is the path whose prim index is used (differs from \p path
+  // inside prototypes, which are composed from their source instance minus its local opinions).
+  std::function<void(const std::string&, const std::string&, int, const std::string&, int)> populate =
+      [&](const std::string& path, const std::string& source, int parent, const std::string& proto_source,
+          int outer_depth) {
     ComposedPrim prim;
     prim.path = path;
     prim.name = path == "/" ? std::string() : LastElement(path);
     prim.parent = parent;
-    prim.index = im.Get(stage->root_stack_, path, false);
+    prim.prototype_source = proto_source;
+    prim.index = im.Get(stage->root_stack_, source, false);
+    // Inside a prototype, opinions at the instance's own namespace in the root layer stack
+    // (the root node and its ancestral copies) do not count.
+    // Only arcs introduced at the instance or below (OpenUSD's instanceable nodes) count: the
+    // root node and arcs copied down from the instance's ancestors are skipped.
+    if (!proto_source.empty()) {
+      const int instance_depth = static_cast<int>(std::count(proto_source.begin(), proto_source.end(), '/'));
+      // Arcs authored by the instance's local opinions on its descendants are ignored with
+      // everything they bring in.
+      auto& nodes = prim.index.nodes;
+      std::function<bool(int)> local = [&](int i) -> bool {
+        const auto& n = nodes[static_cast<std::size_t>(i)];
+        if (n.parent < 0) return false;
+        if (n.parent == 0) return !n.implied && n.origin < 0 && n.namespace_depth > outer_depth;
+        return local(n.parent);
+      };
+      for (std::size_t i = 0; i < nodes.size(); ++i) {
+        auto& n = nodes[i];
+        if (i == 0 || n.namespace_depth < instance_depth || local(static_cast<int>(i))) n.inert = true;
+      }
+    }
     std::set<std::pair<const LayerStack*, std::string>> sites;
     for (int ni : prim.index.strength_order) {
       const auto& n = prim.index.nodes[static_cast<std::size_t>(ni)];
@@ -1068,7 +1229,8 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     stage->prim_index_[path] = me;
     stage->prims_.push_back(std::move(prim));
     ComposedPrim& p = stage->prims_[me];
-    if (path != "/") {
+    const bool prototype_root = !proto_source.empty() && path.rfind('/') == 0;
+    if (path != "/" && !prototype_root) {
       Value active;
       if (stage->ResolveField(path, "active", &active) && !active.ints.empty() && active.ints[0] == 0) p.active = false;
     }
@@ -1088,8 +1250,8 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     // Relocations in the root layer stack move children in and out of this prim.
     std::vector<std::string> moved_in;
     for (const auto& [from, to] : stage->root_stack_->relocates) {
-      if (ParentPath(from) == path) names.erase(std::remove(names.begin(), names.end(), LastElement(from)), names.end());
-      if (ParentPath(to) == path) moved_in.push_back(LastElement(to));
+      if (ParentPath(from) == source) names.erase(std::remove(names.begin(), names.end(), LastElement(from)), names.end());
+      if (ParentPath(to) == source) moved_in.push_back(LastElement(to));
     }
     std::sort(moved_in.begin(), moved_in.end(), DictionaryLess);
     for (const auto& n : moved_in) {
@@ -1106,16 +1268,108 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     std::sort(props.begin(), props.end(), DictionaryLess);
     if (prop_order) props = Reorder(props, prop_order->strings);
     p.properties = props;
+    if (prototype_root) {
+      // A prototype root carries only namespace: no properties or metadata of its own.
+      p.properties.clear();
+      p.opinions.clear();
+    }
     p.children = p.active ? names : std::vector<std::string>();
     if (!p.active) return;
-    for (const auto& n : names) populate(ChildPath(path, n), static_cast<int>(me));
+    if (path != "/" && !prototype_root) {
+      Value inst;
+      bool instanceable = stage->ResolveField(path, "instanceable", &inst) && !inst.ints.empty() && inst.ints[0] != 0;
+      std::string key;
+      bool direct = false;
+      if (instanceable) {
+        // The instancing key (as in OpenUSD): every arc introduced at this prim (not copied from
+        // an ancestor) whose subtree brings in specs, with its target site and time offset.
+        const auto& nodes = p.index.nodes;
+        std::vector<char> has_specs(nodes.size(), 0);
+        for (std::size_t i = nodes.size(); i-- > 0;) {
+          const auto& n = nodes[i];
+          if (n.culled) continue;
+          bool s = false;
+          for (const auto& e : n.stack->layers) s = s || e.layer->FindSpec(n.path) != nullptr;
+          for (int c : n.children) s = s || has_specs[static_cast<std::size_t>(c)];
+          has_specs[i] = s;
+        }
+        for (int ni : p.index.strength_order) {
+          if (ni == 0) continue;
+          const auto& n = nodes[static_cast<std::size_t>(ni)];
+          if (n.culled || n.inert || n.ancestral || !has_specs[static_cast<std::size_t>(ni)]) continue;
+          char buf[64];
+          std::snprintf(buf, sizeof buf, "|%p|%d|%.17g|%.17g|", static_cast<const void*>(n.stack),
+                        static_cast<int>(n.arc), n.offset.offset, n.offset.scale);
+          key += buf + n.path + "\n";
+          direct = true;
+        }
+        // Authored variant selections are part of the key, even for sets the prim lacks.
+        if (direct) {
+          std::map<std::string, std::string> sel;
+          for (int ni : p.index.strength_order) {
+            const auto& n = nodes[static_cast<std::size_t>(ni)];
+            if (n.inert || n.culled) continue;
+            for (const auto& e : n.stack->layers) {
+              const Value* v = e.layer->FindField(n.path, "variantSelection");
+              if (!v) continue;
+              for (std::size_t i = 0; i + 1 < v->strings.size(); i += 2) sel.emplace(v->strings[i], v->strings[i + 1]);
+            }
+          }
+          for (const auto& [k, v] : sel) key += "{" + k + "=" + v + "}";
+        }
+        if (!direct) key.clear();
+      }
+      if (!key.empty()) {
+        auto it = prototype_by_key.find(key);
+        if (it == prototype_by_key.end()) {
+          const std::string proto = "/__Prototype_" + std::to_string(prototype_by_key.size() + 1);
+          it = prototype_by_key.emplace(key, proto).first;
+          const int depth_here = static_cast<int>(std::count(source.begin(), source.end(), '/'));
+          pending_prototypes.push_back({proto, source, proto_source.empty() ? depth_here : outer_depth});
+        }
+        ComposedPrim& ip = stage->prims_[me];
+        ip.instance = true;
+        ip.prototype = it->second;
+        ip.children.clear();
+        return;
+      }
+    }
+    const std::string child_source = source;
+    for (const auto& n : names) {
+      populate(ChildPath(path, n), ChildPath(child_source, n), static_cast<int>(me), proto_source, outer_depth);
+    }
   };
-  populate("/", -1);
+  populate("/", "/", -1, std::string(), 0);
+  // Prototypes (and prototypes they need for nested instances) after the stage namespace.
+  for (std::size_t i = 0; i < pending_prototypes.size(); ++i) {
+    const PendingPrototype pp = pending_prototypes[i];
+    stage->prototypes_.push_back(pp.proto);
+    populate(pp.proto, pp.source, -1, pp.source, pp.outer_depth);
+  }
   return stage;
+}
+
+std::string ComposedStage::ProxyToPrototype(const std::string& path) const {
+  // Find the nearest ancestor that is a populated instance.
+  for (std::string p = path; p != "/" && !p.empty();) {
+    const std::size_t slash = p.rfind('/');
+    const std::string parent = slash == 0 ? "/" : p.substr(0, slash);
+    if (parent == "/") break;
+    auto it = prim_index_.find(parent);
+    if (it != prim_index_.end() && prims_[it->second].instance) {
+      const std::string rest = path.substr(parent.size());
+      return ProxyToPrototype(prims_[it->second].prototype + rest);
+    }
+    p = parent;
+  }
+  return path;
 }
 
 const ComposedPrim* ComposedStage::GetPrim(const std::string& path) const noexcept {
   auto it = prim_index_.find(path);
+  if (it != prim_index_.end()) return &prims_[it->second];
+  if (prototypes_.empty()) return nullptr;
+  it = prim_index_.find(ProxyToPrototype(path));
   return it == prim_index_.end() ? nullptr : &prims_[it->second];
 }
 
@@ -1238,11 +1492,15 @@ bool ComposedStage::ResolveField(const std::string& path, const std::string& fie
 int ComposedStage::ResolveSpecifier(const std::string& prim_path) const {
   const auto ops = OpinionsFor(prim_path);
   const ComposedPrim* prim = GetPrim(prim_path);
+  if (prim && !prim->prototype_source.empty() && prim->path.find('/', 1) == std::string::npos) return 0;  // prototype root
   const PrimIndex& idx = prim ? prim->index : IndexFor(prim_path);
   // Spec 12.2.1 with the reading that matches observed behavior: a class opinion reached
   // through a direct inherit (an inherit arc authored on this prim itself, not one that comes
   // from an ancestor's arcs) does not decide the specifier; def opinions always count.
-  const int depth = Depth(prim_path);
+  // Inside a prototype, depths are those of the source instance's namespace.
+  const int depth = prim && !prim->prototype_source.empty()
+                        ? Depth(prim->prototype_source) + Depth(prim_path) - 1
+                        : Depth(prim_path);
   auto under_direct_inherit = [&](int node) {
     for (int k = node; k >= 0; k = idx.nodes[static_cast<std::size_t>(k)].parent) {
       const auto& n = idx.nodes[static_cast<std::size_t>(k)];
@@ -1410,8 +1668,6 @@ std::vector<double> ComposedStage::ResolveTimeSamples(const std::string& attr_pa
 
 namespace {
 
-using Pairs = std::vector<std::pair<std::string, std::string>>;
-
 // outer after inner, as one set of pairs.
 Pairs ComposeMaps(const Pairs& outer, const Pairs& inner) {
   Pairs out;
@@ -1453,8 +1709,16 @@ std::string ComposedStage::MapToStage(const ComposedPrim& prim, int node, const 
     if (n.parent < 0) break;
     f = ComposeMaps(n.map_to_parent, f);
   }
-  const std::string p = MapThrough(f, path);
-  return p.empty() ? p : StripVariants(p);
+  std::string p = MapThrough(f, path);
+  if (p.empty()) return p;
+  p = StripVariants(p);
+  if (!prim.prototype_source.empty() && HasPrefix(p, prim.prototype_source)) {
+    // Inside a prototype, the source instance's namespace is the prototype's.
+    const std::size_t second = prim.path.find('/', 1);
+    const std::string proto_root = second == std::string::npos ? prim.path : prim.path.substr(0, second);
+    p = ReplacePrefix(p, prim.prototype_source, proto_root);
+  }
+  return p;
 }
 
 std::vector<std::string> ComposedStage::ResolveTargets(const std::string& prop_path, const std::string& field) const {
@@ -1492,6 +1756,7 @@ std::map<std::string, std::string> ComposedStage::ResolveVariantSelections(const
   std::map<std::string, std::string> out;
   const ComposedPrim* prim = GetPrim(prim_path);
   if (!prim) return out;
+  if (!prim->prototype_source.empty() && prim->path.find('/', 1) == std::string::npos) return out;  // prototype root
   // Variant sets the prim has: composed variantSetNames over every non-ancestral site.
   std::set<std::string> sets;
   for (int ni : prim->index.strength_order) {

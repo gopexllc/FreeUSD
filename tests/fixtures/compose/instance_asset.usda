@@ -1,0 +1,21 @@
+#usda 1.0
+
+def Xform "Chair" (
+    variantSets = "color"
+    variants = { string color = "red" }
+)
+{
+    float height = 1
+    def Mesh "Seat"
+    {
+        float width = 2
+    }
+    variantSet "color" = {
+        "blue" {
+            float hue = 240
+        }
+        "red" {
+            float hue = 0
+        }
+    }
+}

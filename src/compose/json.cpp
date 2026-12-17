@@ -115,6 +115,7 @@ std::string ToJson(const ComposedStage& stage, const JsonOptions& options) {
     Value v;
     out += ",\"typeName\":" + Esc(stage.ResolveField(p.path, "typeName", &v) && !v.strings.empty() ? v.strings[0] : "");
     out += std::string(",\"active\":") + (p.active ? "true" : "false");
+    if (p.instance) out += ",\"prototype\":" + Esc(p.prototype);
     out += ",\"kind\":" + Esc(stage.ResolveField(p.path, "kind", &v) && !v.strings.empty() ? v.strings[0] : "");
     out += ",\"children\":" + List(p.children);
     out += ",\"properties\":" + List(p.properties);

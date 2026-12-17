@@ -9,14 +9,14 @@ temporary directory and never checked in.
 
 Usage:
     python3 -m venv /tmp/oracle && /tmp/oracle/bin/pip install usd-core
-    /tmp/oracle/bin/python scripts/compose_openusd_conformance.py build/src/freeusd_composedump [--seeds N] [--keep]
+    /tmp/oracle/bin/python scripts/compose_openusd_conformance.py build/src/freeusd_composedump [--seeds N] [--first K] [--instancing] [--keep]
 
 Each seed generates a random set of layers using sublayers (with time offsets), references
 and payloads (internal and external, with offsets), inherits, specializes, variant sets with
 selections, attributes with defaults and time samples, relationships, customData and
 apiSchemas, then compares every populated prim.
 """
-import json, math, os, random, subprocess, sys, tempfile
+import json, math, os, random, re, subprocess, sys, tempfile
 
 TIMES = [-5, 0, 0.5, 1, 2.5, 7, 10, 13, 24, 100]
 
@@ -35,7 +35,10 @@ def oracle_dump(root, load_payloads=True):
         if isinstance(v, dict): return {k: val(x) for k, x in v.items()}
         try: return [val(x) for x in v]
         except TypeError: return str(v)
-    for prim in Usd.PrimRange.Stage(stage, Usd.PrimAllPrimsPredicate):
+    prims = list(Usd.PrimRange.Stage(stage, Usd.PrimAllPrimsPredicate))
+    for proto in stage.GetPrototypes():
+        prims += list(Usd.PrimRange(proto, Usd.PrimAllPrimsPredicate))
+    for prim in prims:
         if prim.IsPseudoRoot(): continue
         rec = {'path': str(prim.GetPath()), 'specifier': {Sdf.SpecifierDef: 0, Sdf.SpecifierOver: 1, Sdf.SpecifierClass: 2}[prim.GetSpecifier()],
                'typeName': str(prim.GetTypeName()), 'active': prim.IsActive(),
@@ -47,6 +50,7 @@ def oracle_dump(root, load_payloads=True):
                'customData': {k: x for k, x in val(prim.GetCustomData()).items() if k != 'userDocBrief'},
                'apiSchemas': list(prim.GetMetadata('apiSchemas').GetAddedOrExplicitItems()) if prim.HasAuthoredMetadata('apiSchemas') else [],
                'attrs': {}, 'rels': {}}
+        if prim.IsInstance(): rec['prototype'] = str(prim.GetPrototype().GetPath())
         for prop in prim.GetAuthoredProperties():
             n = prop.GetName()
             if isinstance(prop, Usd.Relationship):
@@ -75,7 +79,34 @@ def close(a, b):
     return a == b
 
 
+def canonical_prototypes(dump):
+    """Prototype names (/__Prototype_N) are not stable across implementations: rename each after
+    the first (sorted) of its instances, everywhere in the dump. Prototypes whose instances all
+    sit inside other prototypes are named once those prototypes have their canonical names."""
+    text = json.dumps(dump)
+    for _ in range(16):
+        d = json.loads(text)
+        groups = {}
+        for p in d['prims']:
+            if 'prototype' in p: groups.setdefault(p['prototype'], []).append(p['path'])
+        todo = {proto: inst for proto, inst in groups.items() if not proto.startswith('/__Prototype_of')}
+        if not todo: break
+        ready = {}
+        for proto, inst in todo.items():
+            outside = [i for i in inst if not i.startswith('/__Prototype_')]
+            settled = [i for i in inst if i.startswith('/__Prototype_of')]
+            if outside: ready[proto] = min(outside)
+            elif settled and len(settled) == len(inst): ready[proto] = min(settled)
+        if not ready:  # cycle of unnamed prototypes: fall back to any instance
+            ready = {proto: min(inst) for proto, inst in todo.items()}
+        for proto, first in ready.items():
+            canon = '/__Prototype_of' + first.replace('/', '_')
+            text = re.sub(re.escape(proto) + r'(?=[/".])', canon, text)
+    return json.loads(text)
+
+
 def compare(mine, theirs):
+    mine, theirs = canonical_prototypes(mine), canonical_prototypes(theirs)
     diffs = []
     mp = {p['path']: p for p in mine['prims']}
     tp = {p['path']: p for p in theirs['prims']}
@@ -84,8 +115,8 @@ def compare(mine, theirs):
     for path in mp:
         if path not in tp: diffs.append(f'{path}: extra in FreeUSD'); continue
         a, b = mp[path], tp[path]
-        for key in ('specifier', 'typeName', 'active', 'kind', 'children', 'variants', 'customData', 'apiSchemas'):
-            if not close(a[key], b[key]): diffs.append(f'{path} {key}: freeusd={a[key]} openusd={b[key]}')
+        for key in ('specifier', 'typeName', 'active', 'kind', 'children', 'variants', 'customData', 'apiSchemas', 'prototype'):
+            if not close(a.get(key), b.get(key)): diffs.append(f'{path} {key}: freeusd={a.get(key)} openusd={b.get(key)}')
         if sorted(a['properties']) != sorted(b['properties']):
             diffs.append(f'{path} properties: freeusd={a["properties"]} openusd={b["properties"]}')
         for n, ta in b['attrs'].items():
@@ -101,8 +132,10 @@ def compare(mine, theirs):
 # ---- random scenes ----------------------------------------------------------------------------
 
 class Gen:
-    def __init__(self, seed, outdir):
+    def __init__(self, seed, outdir, instancing=False):
         self.r = random.Random(seed); self.dir = outdir
+        # A separate stream, so scenes without --instancing stay identical to earlier runs.
+        self.instancing = instancing; self.ri = random.Random(seed * 7919 + 1)
         self.layers = {}  # name -> list of lines
         self.root_prims = {}  # layer -> [prim names]
 
@@ -165,6 +198,7 @@ class Gen:
         if r.random() < 0.15: meta.append(f'kind = "{r.choice(["component", "group", "assembly"])}"')
         if r.random() < 0.3:
             meta.append('variants = { string v = "%s" }' % r.choice(['x', 'y']))
+        if self.instancing and self.ri.random() < 0.35: meta.append('instanceable = true')
         return meta
 
     def prim(self, layer, name, others, depth, ind=''):
@@ -247,7 +281,7 @@ def main():
     failed = skipped = 0
     for seed in range(first, first + seeds):
         d = os.path.join(out, str(seed)); os.makedirs(d)
-        root = Gen(seed, d).build()
+        root = Gen(seed, d, '--instancing' in sys.argv).build()
         try:
             theirs = oracle_dump(root)
         except Exception as e:
