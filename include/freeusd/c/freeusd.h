@@ -1347,6 +1347,38 @@ FREEUSD_C_API char* freeusd_schema_registry_json_utf8(void);
  */
 FREEUSD_C_API int freeusd_layer_convert_file_utf8(const char* in_path_utf8, const char* out_path_utf8);
 
+/**
+ * Load a layer file into @p layer: .usda, .usdc, a .usdz package (its root layer), or a
+ * package-relative path such as "pkg.usdz[inner/layer.usda]" (packages may be nested).
+ */
+FREEUSD_C_API int freeusd_layer_load_file_utf8(FreeusdLayer* layer, const char* path_utf8);
+
+/**
+ * Save @p layer, choosing the format by extension: ".usdc" and ".usd" write a binary crate,
+ * ".usda" writes text. ".usdz" is refused.
+ */
+FREEUSD_C_API int freeusd_layer_save_file_utf8(const FreeusdLayer* layer, const char* path_utf8);
+
+/** 1 when @p path_utf8 is package-relative ("outer[inner]"), else 0. */
+FREEUSD_C_API int freeusd_ar_is_package_relative_path_utf8(const char* path_utf8);
+
+/** Join a package path and a packaged path ("a.usdz" + "b.usda" -> "a.usdz[b.usda]"). Free with freeusd_string_free. */
+FREEUSD_C_API char* freeusd_ar_join_package_relative_path_utf8(const char* package_utf8, const char* packaged_utf8);
+
+/**
+ * Split a package-relative path. @p innermost 0 splits at the outermost package
+ * ("a.usdz[b.usdz[c]]" -> "a.usdz", "b.usdz[c]"), 1 at the innermost ("a.usdz[b.usdz]", "c").
+ * Both outputs are freed with freeusd_string_free.
+ */
+FREEUSD_C_API int freeusd_ar_split_package_relative_path_utf8(const char* path_utf8, int innermost,
+                                                             char** out_package, char** out_packaged);
+
+/** Anchor an asset path to a layer identifier, inside packages when the anchor is package-relative. */
+FREEUSD_C_API char* freeusd_ar_anchor_asset_path_utf8(const char* asset_path_utf8, const char* anchor_utf8);
+
+/** 1 when the file or (possibly nested) packaged file exists, else 0. */
+FREEUSD_C_API int freeusd_ar_asset_exists_utf8(const char* path_utf8);
+
 #ifdef __cplusplus
 }
 #endif

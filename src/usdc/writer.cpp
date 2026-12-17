@@ -15,6 +15,10 @@
 namespace freeusd::usdc {
 
 namespace {
+constexpr std::size_t kMinCompressedArraySize = 16;
+}  // namespace
+
+namespace {
 
 constexpr std::size_t kBootstrapSize = 88;  // identifier, version, TOC offset, zero padding
 
@@ -594,7 +598,10 @@ class Writer {
     const std::uint64_t pos = out_.size();
     U64(n);
     const std::size_t w = ElementWidth(t);
-    const bool big = n * w * (ValueTypeComponentCount(t) ? ValueTypeComponentCount(t) : 1) > 16;
+    // Readers treat arrays of fewer than 16 elements as uncompressed whatever the flag says
+    // (OpenUSD does), so only larger arrays are compressed.
+    (void)w;
+    const bool big = n >= kMinCompressedArraySize;
     if (opts_.compress_arrays && big) {
       if (t == ValueType::Int || t == ValueType::UInt) {
         CompressedInts(v.ints, 4);

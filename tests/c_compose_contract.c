@@ -151,6 +151,47 @@ int main(void) {
   }
   freeusd_string_free(reg);
 
+  /* Package-relative paths and saving layers as .usdc. */
+  {
+    char* j = freeusd_ar_join_package_relative_path_utf8("a.usdz[b.usdz]", "c.usda");
+    char *pkg = NULL, *inner = NULL;
+    char* anchored = freeusd_ar_anchor_asset_path_utf8("../t.png", "/x/a.usdz[b.usdz[sub/c.usda]]");
+    if (!j || strcmp(j, "a.usdz[b.usdz[c.usda]]") != 0 ||
+        freeusd_ar_split_package_relative_path_utf8("a.usdz[b.usdz[c.usda]]", 1, &pkg, &inner) != FREEUSD_OK ||
+        strcmp(pkg, "a.usdz[b.usdz]") != 0 || strcmp(inner, "c.usda") != 0 || !anchored ||
+        strcmp(anchored, "/x/a.usdz[b.usdz[t.png]]") != 0 || !freeusd_ar_is_package_relative_path_utf8(j) ||
+        !freeusd_ar_asset_exists_utf8(FREEUSD_TEST_FIXTURES_DIR "/parity_package.usdz[textures/albedo.png]") ||
+        freeusd_ar_asset_exists_utf8(FREEUSD_TEST_FIXTURES_DIR "/parity_package.usdz[nope.png]")) {
+      fprintf(stderr, "FAIL package-relative paths\n");
+      g_fail = 1;
+    }
+    freeusd_string_free(j);
+    freeusd_string_free(pkg);
+    freeusd_string_free(inner);
+    freeusd_string_free(anchored);
+    FreeusdLayer* layer = freeusd_layer_new_anonymous("pkg");
+    if (freeusd_layer_load_file_utf8(layer, FREEUSD_TEST_FIXTURES_DIR "/parity_package.usdz[root.usda]") != FREEUSD_OK ||
+        freeusd_layer_save_file_utf8(layer, "c_compose_contract_saved.usdc") != FREEUSD_OK) {
+      fprintf(stderr, "FAIL layer load/save: %s\n", freeusd_last_error_message());
+      g_fail = 1;
+    } else {
+      FreeusdComposedStage* saved = freeusd_composed_stage_open_utf8("c_compose_contract_saved.usdc", 1);
+      char* size = saved ? freeusd_composed_stage_value_at_time_json_utf8(saved, "/Asset.size", 0.0) : NULL;
+      if (!size || strcmp(size, "2") != 0) {
+        fprintf(stderr, "FAIL saved usdc value: %s\n", size ? size : "(null)");
+        g_fail = 1;
+      }
+      freeusd_string_free(size);
+      if (saved) freeusd_composed_stage_free(saved);
+    }
+    if (freeusd_layer_save_file_utf8(layer, "c_compose_contract_saved.usdz") == FREEUSD_OK) {
+      fprintf(stderr, "FAIL usdz save should be refused\n");
+      g_fail = 1;
+    }
+    remove("c_compose_contract_saved.usdc");
+    freeusd_layer_free(layer);
+  }
+
   if (!g_fail) printf("c compose contract ok\n");
   return g_fail;
 }

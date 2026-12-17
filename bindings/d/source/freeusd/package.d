@@ -799,6 +799,36 @@ void convertLayerFile(string inPath, string outPath) {
     check(freeusd_layer_convert_file_utf8(inPath.toStringz, outPath.toStringz), "layer_convert_file");
 }
 
+/// True for package-relative paths ("outer[inner]").
+bool isPackageRelativePath(string path) {
+    return freeusd_ar_is_package_relative_path_utf8(path.toStringz) != 0;
+}
+
+/// Join a package path and a packaged path.
+string joinPackageRelativePath(string packagePath, string packagedPath) {
+    return takeOwnedCString(freeusd_ar_join_package_relative_path_utf8(packagePath.toStringz, packagedPath.toStringz));
+}
+
+/// Split at the outermost package, or the innermost when `innermost` is true.
+string[2] splitPackageRelativePath(string path, bool innermost = false) {
+    char* a;
+    char* b;
+    check(freeusd_ar_split_package_relative_path_utf8(path.toStringz, innermost ? 1 : 0, &a, &b),
+        "split_package_relative_path");
+    string[2] r = [takeOwnedCString(a), takeOwnedCString(b)];
+    return r;
+}
+
+/// Anchor an asset path to a layer identifier (inside packages when needed).
+string anchorAssetPath(string assetPath, string anchor) {
+    return takeOwnedCString(freeusd_ar_anchor_asset_path_utf8(assetPath.toStringz, anchor.toStringz));
+}
+
+/// True when the file or (possibly nested) packaged file exists.
+bool assetExists(string path) {
+    return freeusd_ar_asset_exists_utf8(path.toStringz) != 0;
+}
+
 unittest {
     import std.file : readText;
 
@@ -829,4 +859,11 @@ unittest {
     coll.close();
     assert(schemaRegistryJson().canFind(`"name":"Mesh"`));
     stage.close();
+    assert(joinPackageRelativePath("a.usdz[b.usdz]", "c.usda") == "a.usdz[b.usdz[c.usda]]");
+    assert(splitPackageRelativePath("a.usdz[b.usdz[c.usda]]", true) == ["a.usdz[b.usdz]", "c.usda"]);
+    assert(splitPackageRelativePath("a.usdz[b.usdz[c.usda]]") == ["a.usdz", "b.usdz[c.usda]"]);
+    assert(anchorAssetPath("../t.png", "/x/a.usdz[b.usdz[sub/c.usda]]") == "/x/a.usdz[b.usdz[t.png]]");
+    assert(isPackageRelativePath("a.usdz[b]") && !isPackageRelativePath("a[b]c"));
+    assert(assetExists("../../tests/fixtures/parity_package.usdz[textures/albedo.png]"));
+    assert(!assetExists("../../tests/fixtures/parity_package.usdz[nope.png]"));
 }

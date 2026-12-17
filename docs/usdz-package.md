@@ -25,7 +25,61 @@ with a warning.
   packaged texture path.
 - FreeUSD reads a package written by OpenUSD (`UsdUtils` packaging) with no warnings.
 
+## Package-relative asset paths
+
+Code: `include/freeusd/ar/packageUtils.hpp`, `src/ar/packageUtils.cpp`.
+Test: `tests/ar_package_test.cpp` (ctest `freeusd_ar_package_test`).
+
+- `pkg.usdz[inner/file]` names a file inside a package. Packages nest:
+  `a.usdz[b.usdz[c.usda]]` is `c.usda` inside `b.usdz`, which is inside `a.usdz`.
+  `[` and `]` inside a packaged name are escaped with a backslash.
+- `IsPackageRelativePath`, `SplitPackageRelativePathOuter` / `Inner` and
+  `JoinPackageRelativePath` build and take apart these paths.
+- `AnchorAssetPath(asset, anchor)` anchors a layer-relative asset path. When the
+  anchor is inside a package, the result stays inside that (innermost) package,
+  so `../t.png` from `a.usdz[b.usdz[sub/c.usda]]` is `a.usdz[b.usdz[t.png]]`.
+- `ReadAsset` / `AssetExists` read a file or a packaged file at any depth, and
+  `ar::DefaultResolver::Resolve` returns a package-relative path only when the
+  packaged file exists.
+- The composition engine opens a package's root layer as `pkg.usdz[root.usda]`
+  so references, payloads and sublayers inside it resolve inside the package,
+  and nested packages compose the same way as in OpenUSD.
+- `io::usda::LoadFromFile` (and the C, Python, Go, Rust bindings) accept a
+  package-relative layer path.
+- C ABI: `freeusd_ar_is_package_relative_path_utf8`,
+  `freeusd_ar_join_package_relative_path_utf8`,
+  `freeusd_ar_split_package_relative_path_utf8`,
+  `freeusd_ar_anchor_asset_path_utf8`, `freeusd_ar_asset_exists_utf8`, mirrored
+  in Python (`freeusd.ar`), Go, Rust and D.
+
+Behavior differences from OpenUSD, kept on purpose:
+
+- For a path that is not package-relative, the innermost split returns the path
+  unchanged. OpenUSD can return fragments of malformed input here.
+
+## Saving layers as .usdc
+
+`io::usda::SaveToFile` picks the format by extension: `.usdc` and `.usd` write a
+binary crate (through the spec-driven USDA importer and the crate writer),
+`.usda` writes text, and `.usdz` is refused (a package is assembled from files
+with `usdz::WritePackage`). `SaveToCrate` returns the bytes. C ABI:
+`freeusd_layer_save_file_utf8` and `freeusd_layer_load_file_utf8`; Python
+`freeusd.io.save_to_file` / `save_to_crate`, Go `Layer.SaveFile`, Rust
+`Layer::save_file`.
+
+Crate arrays shorter than 16 elements are never written compressed, and are read
+as uncompressed whatever their flag says; OpenUSD reads them that way.
+
+## Interop check
+
+`scripts/usdz_openusd_conformance.py` compares against OpenUSD (as a local black
+box): random package-relative paths through split and join, random chains of
+nested packages with references, sublayers and `..` paths, and every standard
+`tests/fixtures/*.usda` layer saved as `.usdc`. Current result: 1000/1000 paths,
+100/100 nested package scenes, 39/39 saved layers.
+
 ## Not yet done
 
-Package-relative asset paths (`pkg.usdz[inner/file]`) through the resolver,
-and nested packages. Tracked in [parity-roadmap.md](parity-roadmap.md).
+Layers that use FreeUSD-only legacy USDA syntax (18 older fixtures that OpenUSD
+rejects) cannot be saved as `.usdc`; that needs the legacy layer model replaced
+by the spec-driven importer (roadmap row "USDA").

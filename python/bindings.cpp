@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "freeusd/ar/defaultResolver.hpp"
+#include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/ar/resolvedPath.hpp"
 #include "freeusd/gf/bbox3d.hpp"
@@ -1388,6 +1389,12 @@ PYBIND11_MODULE(_native, m) {
     io.def("save_to_file", [](const std::string& path, const freeusd::sdf::Layer& layer) {
       return freeusd::io::usda::SaveToFile(path, layer);
     });
+    io.def("save_to_crate", [](const freeusd::sdf::Layer& layer) {
+      std::vector<std::uint8_t> bytes;
+      const auto r = freeusd::io::usda::SaveToCrate(layer, &bytes);
+      if (!r.ok) throw std::runtime_error(r.message);
+      return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    });
   }
 
   {
@@ -1405,6 +1412,29 @@ PYBIND11_MODULE(_native, m) {
         .def("__repr__", [](const freeusd::ar::ResolvedPath& r) {
           return std::string{"<freeusd.ar.ResolvedPath '"} + r.GetPath() + "'>";
         });
+
+    ar.def("is_package_relative_path", [](const std::string& p) { return freeusd::ar::IsPackageRelativePath(p); });
+    ar.def(
+        "join_package_relative_path",
+        [](const std::string& package, const std::string& packaged) {
+          return freeusd::ar::JoinPackageRelativePath(package, packaged);
+        },
+        py::arg("package_path"), py::arg("packaged_path"));
+    ar.def("split_package_relative_path_outer",
+           [](const std::string& p) { return freeusd::ar::SplitPackageRelativePathOuter(p); });
+    ar.def("split_package_relative_path_inner",
+           [](const std::string& p) { return freeusd::ar::SplitPackageRelativePathInner(p); });
+    ar.def(
+        "anchor_asset_path",
+        [](const std::string& asset, const std::string& anchor) { return freeusd::ar::AnchorAssetPath(asset, anchor); },
+        py::arg("asset_path"), py::arg("anchor"));
+    ar.def("asset_exists", [](const std::string& p) { return freeusd::ar::AssetExists(p); });
+    ar.def("read_asset", [](const std::string& p) {
+      std::vector<std::uint8_t> bytes;
+      std::string err;
+      if (!freeusd::ar::ReadAsset(p, &bytes, &err)) throw std::runtime_error(err);
+      return py::bytes(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    });
 
     py::class_<freeusd::ar::DefaultResolver>(ar, "DefaultResolver")
         .def(py::init<std::string>(), py::arg("anchor_directory") = std::string{})

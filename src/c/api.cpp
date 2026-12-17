@@ -16,6 +16,7 @@
 #include "freeusd/gf/quatf.hpp"
 #include "freeusd/gf/vec3d.hpp"
 #include "freeusd/gf/vec3f.hpp"
+#include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/io/usda.hpp"
 #include "freeusd/pcp/layerStack.hpp"
 #include "freeusd/sdf/layer.hpp"
@@ -5126,6 +5127,84 @@ int freeusd_layer_convert_file_utf8(const char* in_path_utf8, const char* out_pa
     set_error(e.what());
     return FREEUSD_ERR_INTERNAL;
   }
+}
+
+int freeusd_layer_load_file_utf8(FreeusdLayer* layer, const char* path_utf8) {
+  if (!layer || !layer->inner || !path_utf8 || !*path_utf8) {
+    set_error("freeusd_layer_load_file_utf8: null argument");
+    return FREEUSD_ERR_INVALID_ARGUMENT;
+  }
+  try {
+    const auto r = freeusd::io::usda::LoadFromFile(path_utf8, layer->inner);
+    if (!r.ok) {
+      set_error(r.message.empty() ? "cannot load layer" : r.message);
+      return FREEUSD_ERR_PARSE;
+    }
+    clear_error();
+    return FREEUSD_OK;
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return FREEUSD_ERR_INTERNAL;
+  }
+}
+
+int freeusd_layer_save_file_utf8(const FreeusdLayer* layer, const char* path_utf8) {
+  if (!layer || !layer->inner || !path_utf8 || !*path_utf8) {
+    set_error("freeusd_layer_save_file_utf8: null argument");
+    return FREEUSD_ERR_INVALID_ARGUMENT;
+  }
+  try {
+    const auto r = freeusd::io::usda::SaveToFile(path_utf8, *layer->inner);
+    if (!r.ok) {
+      set_error(r.message.empty() ? "cannot save layer" : r.message);
+      return FREEUSD_ERR_INTERNAL;
+    }
+    clear_error();
+    return FREEUSD_OK;
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return FREEUSD_ERR_INTERNAL;
+  }
+}
+
+int freeusd_ar_is_package_relative_path_utf8(const char* path_utf8) {
+  return path_utf8 && freeusd::ar::IsPackageRelativePath(path_utf8) ? 1 : 0;
+}
+
+char* freeusd_ar_join_package_relative_path_utf8(const char* package_utf8, const char* packaged_utf8) {
+  if (!package_utf8 || !packaged_utf8) {
+    set_error("freeusd_ar_join_package_relative_path_utf8: null argument");
+    return nullptr;
+  }
+  clear_error();
+  return dup_cstr(freeusd::ar::JoinPackageRelativePath(package_utf8, packaged_utf8));
+}
+
+int freeusd_ar_split_package_relative_path_utf8(const char* path_utf8, int innermost, char** out_package,
+                                                char** out_packaged) {
+  if (!path_utf8 || !out_package || !out_packaged) {
+    set_error("freeusd_ar_split_package_relative_path_utf8: null argument");
+    return FREEUSD_ERR_INVALID_ARGUMENT;
+  }
+  const auto parts = innermost ? freeusd::ar::SplitPackageRelativePathInner(path_utf8)
+                               : freeusd::ar::SplitPackageRelativePathOuter(path_utf8);
+  *out_package = dup_cstr(parts.first);
+  *out_packaged = dup_cstr(parts.second);
+  clear_error();
+  return FREEUSD_OK;
+}
+
+char* freeusd_ar_anchor_asset_path_utf8(const char* asset_path_utf8, const char* anchor_utf8) {
+  if (!asset_path_utf8 || !anchor_utf8) {
+    set_error("freeusd_ar_anchor_asset_path_utf8: null argument");
+    return nullptr;
+  }
+  clear_error();
+  return dup_cstr(freeusd::ar::AnchorAssetPath(asset_path_utf8, anchor_utf8));
+}
+
+int freeusd_ar_asset_exists_utf8(const char* path_utf8) {
+  return path_utf8 && freeusd::ar::AssetExists(path_utf8) ? 1 : 0;
 }
 
 }  // extern "C"
