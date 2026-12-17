@@ -1293,6 +1293,39 @@ FREEUSD_C_API int freeusd_composed_stage_world_bound(const FreeusdComposedStage*
 FREEUSD_C_API char* freeusd_composed_stage_geom_json_utf8(const FreeusdComposedStage* stage, double time,
                                                           const char* purposes_utf8);
 
+/*
+ * Stage authoring (see docs/authoring.md). An editor opens a stage, writes opinions into an
+ * edit target layer with OpenUSD's rules, and saves the edited layers.
+ */
+typedef struct FreeusdStageEditor FreeusdStageEditor;
+
+/** Open @p root_path_utf8 for editing. NULL on failure (see @ref freeusd_last_error_message). */
+FREEUSD_C_API FreeusdStageEditor* freeusd_stage_editor_open_utf8(const char* root_path_utf8);
+
+/** Start a new, empty root layer to be saved at @p root_path_utf8. NULL on failure. */
+FREEUSD_C_API FreeusdStageEditor* freeusd_stage_editor_create_new_utf8(const char* root_path_utf8);
+
+/**
+ * Run one edit command given as @p count words, e.g. {"define", "/World", "Xform"} or
+ * {"set", "/World.size", "2"}. The commands are listed in docs/authoring.md. Returns
+ * @ref FREEUSD_OK, or an error code with the reason in @ref freeusd_last_error_message.
+ */
+FREEUSD_C_API int freeusd_stage_editor_apply_utf8(FreeusdStageEditor* editor, const char* const* words, size_t count);
+
+/**
+ * USDA text of an edited layer (@p layer_identifier_utf8 NULL or empty: the root layer). Free
+ * with @ref freeusd_string_free. NULL on failure.
+ */
+FREEUSD_C_API char* freeusd_stage_editor_export_usda_utf8(FreeusdStageEditor* editor, const char* layer_identifier_utf8);
+
+/** JSON snapshot of the edited, recomposed stage (same format as freeusd_composed_stage_to_json_utf8). */
+FREEUSD_C_API char* freeusd_stage_editor_to_json_utf8(FreeusdStageEditor* editor);
+
+/** Write every edited layer back to its file. */
+FREEUSD_C_API int freeusd_stage_editor_save(FreeusdStageEditor* editor);
+
+FREEUSD_C_API void freeusd_stage_editor_free(FreeusdStageEditor* editor);
+
 /**
  * JSON snapshot of the composed stage (see include/freeusd/compose/json.hpp). Every binding
  * returns this text unchanged, which makes it the cross-language contract. Free with

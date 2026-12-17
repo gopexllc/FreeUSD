@@ -135,6 +135,7 @@ Status vocabulary:
 - `implemented`: saving layers as `.usdc` and package-relative asset paths including nested packages (C ABI and Python, Go, Rust, D; checked against OpenUSD by `scripts/usdz_openusd_conformance.py`).
 - `implemented`: animation splines: USDA and USDC read and write, evaluation and value resolution, checked against OpenUSD by `scripts/spline_openusd_conformance.py` (see [splines.md](splines.md)).
 - `implemented`: UsdGeom transforms (every xform op type, precisions, !invert!, !resetXformStack!) and bounding boxes (computed extents, purposes, visibility) on the composed stage, in the C ABI and Python, Go, Rust, D; checked against OpenUSD by `scripts/geom_openusd_conformance.py` (see [geom-bounds.md](geom-bounds.md)).
+- `implemented`: stage authoring through edit targets (`freeusd::compose::StageEditor`): define / over / class / remove prims, attributes, time samples, relationships, metadata, composition arcs with list positions, applied API schemas, variant sets and edits inside a variant, sublayers, save; in the C ABI and Python, Go, Rust, D; every saved layer checked against OpenUSD by `scripts/edit_openusd_conformance.py` (see [authoring.md](authoring.md)).
 - `implemented`: payload load rules (all / only / none) and population masks in `freeusd::compose`, with loaded and has-payload state per prim, in the C ABI and Python, Go, Rust, D; checked against OpenUSD by `scripts/load_openusd_conformance.py` (see [load-rules.md](load-rules.md)).
 
 ### Composition Semantics

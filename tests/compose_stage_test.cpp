@@ -15,6 +15,7 @@
 #include "freeusd/usdc/spline.hpp"
 #include "freeusd/usdc/usdaImport.hpp"
 #include "freeusd/compose/collection.hpp"
+#include "freeusd/compose/edit.hpp"
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/stage.hpp"
 #include "freeusd/compose/variableExpression.hpp"
@@ -414,6 +415,36 @@ void TestSplines() {
         "spline: json");
 }
 
+void TestAuthoring() {
+  namespace fc = freeusd::compose;
+  // Rules checked against OpenUSD v26.11 (scripts/edit_openusd_conformance.py).
+  auto ed = fc::StageEditor::CreateNew("authoring_test.usda");
+  auto run = [&](std::vector<std::string> words) {
+    std::string err;
+    const bool ok = ed->Apply(words, &err);
+    if (!ok) std::fprintf(stderr, "  %s: %s\n", words[0].c_str(), err.c_str());
+    return ok;
+  };
+  auto has = [&](const std::string& s) { return ed->ExportUsda().find(s) != std::string::npos; };
+  Check(run({"define", "/W/Box", "Cube"}), "edit: define");
+  Check(has("def \"W\"") && has("def Cube \"Box\""), "edit: ancestors become typeless defs");
+  Check(run({"set", "/W/Box.size", "2"}) && has("double size = 2") && !has("custom double size"),
+        "edit: schema attribute takes its type from the registry, not custom");
+  Check(run({"define", "/W/Box", ""}) && has("def Cube \"Box\""), "edit: define of a defined prim is a no-op");
+  Check(run({"attr", "/W.t", "token", "1", "1"}) && run({"setat", "/W.t", "1", "\"a\""}) &&
+            has("uniform token t.timeSamples"),
+        "edit: uniform kept on timeSamples lines");
+  Check(run({"clear", "/W.none"}), "edit: clearing an unauthored attribute is fine");
+  Check(run({"arc", "/W", "references", "</A>", "1"}) && run({"arc", "/W", "references", "</B>", "1"}) &&
+            run({"arc", "/W", "references", "</A>", "3"}) && has("prepend references = [\n        </A>,\n        </B>\n    ]") &&
+            has("append references = </A>"),
+        "edit: adding to the append list leaves the prepend list alone");
+  Check(run({"addvariant", "/W", "look", "red"}) && run({"addvariant", "/W", "lod", "hi"}) &&
+            run({"addvariant", "/W", "look", "blue"}) && has("prepend variantSets = [\"lod\", \"look\"]"),
+        "edit: adding to a variant set moves its name to the back");
+  Check(!run({"arc", "/W", "references", "</A>", "7"}), "edit: bad list position is an error");
+}
+
 int main() {
   TestArcs();
   TestRelocate();
@@ -427,6 +458,7 @@ int main() {
   TestSplines();
   TestLoadRules();
   TestGeom();
+  TestAuthoring();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

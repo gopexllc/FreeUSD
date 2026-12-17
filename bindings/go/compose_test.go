@@ -250,3 +250,39 @@ func TestGeom(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStageEditor(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "root.usda")
+	e, err := NewStageEditor(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Close()
+	for _, cmd := range [][]string{
+		{"define", "/World/Box", "Cube"},
+		{"set", "/World/Box.size", "2"},
+		{"addtarget", "/World.r", "/World/Box", "1"},
+	} {
+		if err := e.Apply(cmd...); err != nil {
+			t.Fatal(cmd, err)
+		}
+	}
+	if err := e.Apply("arc", "/World", "references", "</A>", "9"); err == nil {
+		t.Fatal("bad position accepted")
+	}
+	text, err := e.ExportUSDA("")
+	if err != nil || !strings.Contains(text, "def Cube \"Box\"") || !strings.Contains(text, "double size = 2") {
+		t.Fatalf("export: %q %v", text, err)
+	}
+	if err := e.Save(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenComposedStage(root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if js, _ := s.JSON(); !strings.Contains(js, "\"/World/Box\"") {
+		t.Fatal("saved stage misses /World/Box")
+	}
+}

@@ -338,6 +338,14 @@ char* freeusd_composed_stage_geom_json_utf8(const(FreeusdComposedStage)* stage, 
 int freeusd_composed_stage_specifier(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8);
 char* freeusd_composed_stage_value_at_time_json_utf8(const(FreeusdComposedStage)* stage,
     const(char)* attr_path_utf8, double time);
+struct FreeusdStageEditor;
+FreeusdStageEditor* freeusd_stage_editor_open_utf8(const(char)* root_path_utf8);
+FreeusdStageEditor* freeusd_stage_editor_create_new_utf8(const(char)* root_path_utf8);
+int freeusd_stage_editor_apply_utf8(FreeusdStageEditor* editor, const(char*)* words, size_t count);
+char* freeusd_stage_editor_export_usda_utf8(FreeusdStageEditor* editor, const(char)* layer_identifier_utf8);
+char* freeusd_stage_editor_to_json_utf8(FreeusdStageEditor* editor);
+int freeusd_stage_editor_save(FreeusdStageEditor* editor);
+void freeusd_stage_editor_free(FreeusdStageEditor* editor);
 int freeusd_layer_convert_file_utf8(const(char)* in_path_utf8, const(char)* out_path_utf8);
 int freeusd_ar_is_package_relative_path_utf8(const(char)* path_utf8);
 char* freeusd_ar_join_package_relative_path_utf8(const(char)* package_utf8, const(char)* packaged_utf8);

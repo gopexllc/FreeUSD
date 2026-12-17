@@ -64,7 +64,7 @@ add_custom_command(
           -P "${PROJECT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
   DEPENDS ${FREEUSD_SCHEMA_FILES} "${PROJECT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
   COMMENT "Embedding OpenUSD v26.11 schema data")
-add_library(freeusd_compose STATIC compose/stage.cpp compose/json.cpp compose/schemaRegistry.cpp compose/collection.cpp compose/variableExpression.cpp compose/geom.cpp
+add_library(freeusd_compose STATIC compose/stage.cpp compose/json.cpp compose/schemaRegistry.cpp compose/collection.cpp compose/variableExpression.cpp compose/geom.cpp compose/edit.cpp
                                    "${FREEUSD_SCHEMA_DATA_CPP}")
 add_library(freeusd::compose ALIAS freeusd_compose)
 target_include_directories(freeusd_compose PUBLIC "$<BUILD_INTERFACE:${FREEUSD_INC}>" "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
@@ -76,6 +76,9 @@ target_link_libraries(freeusd_schemagen PRIVATE freeusd_usdc)
 
 add_executable(freeusd_composedump "${PROJECT_SOURCE_DIR}/tools/composedump/main.cpp")
 target_link_libraries(freeusd_composedump PRIVATE freeusd_compose)
+
+add_executable(freeusd_edit "${PROJECT_SOURCE_DIR}/tools/edit/main.cpp")
+target_link_libraries(freeusd_edit PRIVATE freeusd_compose)
 
 add_executable(freeusd_stagediff "${PROJECT_SOURCE_DIR}/tools/stagediff/main.cpp")
 target_link_libraries(freeusd_stagediff PRIVATE freeusd_compose freeusd_usd)

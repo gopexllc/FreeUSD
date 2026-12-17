@@ -33,6 +33,9 @@
 #include "freeusd/sdf/tokens.hpp"
 #include "freeusd/tf/token.hpp"
 #include "freeusd/trace/collector.hpp"
+#include <cstdio>
+
+#include "freeusd/compose/edit.hpp"
 #include "freeusd/compose/json.hpp"
 #include "freeusd/compose/schemaRegistry.hpp"
 #include "freeusd/compose/stage.hpp"
@@ -557,6 +560,120 @@ PYBIND11_MODULE(_native, m) {
                if (!s.ResolveAtTime(attr, time, &v)) return py::none();
                return py::str(fc::ValueToJson(v));
              });
+    {
+      // Stage authoring (docs/authoring.md). Every method maps to one StageEditor::Apply command.
+      auto run = [](fc::StageEditor& e, const std::vector<std::string>& words) {
+        std::string err;
+        if (!e.Apply(words, &err)) throw py::value_error(err);
+      };
+      auto pos = [](const std::string& p) -> std::string {
+        if (p == "front_of_prepend") return "0";
+        if (p == "back_of_prepend") return "1";
+        if (p == "front_of_append") return "2";
+        if (p == "back_of_append") return "3";
+        throw py::value_error("position must be front_of_prepend, back_of_prepend, front_of_append or back_of_append");
+      };
+      auto num = [](double t) {
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%.17g", t);
+        return std::string(buf);
+      };
+      py::class_<fc::StageEditor>(compose, "StageEditor")
+          .def_static(
+              "open",
+              [](const std::string& path) {
+                std::string err;
+                auto e = fc::StageEditor::Open(path, &err);
+                if (!e) throw std::runtime_error(err.empty() ? "cannot open stage" : err);
+                return e;
+              },
+              py::arg("path"))
+          .def_static(
+              "create_new",
+              [](const std::string& path) {
+                std::string err;
+                auto e = fc::StageEditor::CreateNew(path, &err);
+                if (!e) throw std::runtime_error(err.empty() ? "cannot create stage" : err);
+                return e;
+              },
+              py::arg("path"))
+          .def("apply", run, py::arg("words"))
+          .def("set_edit_target", [run](fc::StageEditor& e, const std::string& l) { run(e, {"target", l}); }, py::arg("layer"))
+          .def(
+              "set_edit_variant",
+              [run](fc::StageEditor& e, const std::string& prim, const std::string& set, const std::string& v) {
+                if (prim.empty()) run(e, {"novariant"});
+                else run(e, {"variant", prim, set, v});
+              },
+              py::arg("prim_path") = "", py::arg("variant_set") = "", py::arg("variant") = "")
+          .def("define_prim", [run](fc::StageEditor& e, const std::string& p, const std::string& t) { run(e, {"define", p, t}); },
+               py::arg("path"), py::arg("type_name") = "")
+          .def("override_prim", [run](fc::StageEditor& e, const std::string& p) { run(e, {"over", p}); }, py::arg("path"))
+          .def("create_class_prim", [run](fc::StageEditor& e, const std::string& p) { run(e, {"class", p}); }, py::arg("path"))
+          .def("remove_prim", [run](fc::StageEditor& e, const std::string& p) { run(e, {"remove", p}); }, py::arg("path"))
+          .def(
+              "create_attribute",
+              [run](fc::StageEditor& e, const std::string& p, const std::string& t, bool custom, bool uniform) {
+                run(e, {"attr", p, t, custom ? "1" : "0", uniform ? "1" : "0"});
+              },
+              py::arg("path"), py::arg("type_name"), py::arg("custom") = true, py::arg("uniform") = false)
+          .def(
+              "set",
+              [run, num](fc::StageEditor& e, const std::string& p, const std::string& lit, py::object time) {
+                if (time.is_none()) run(e, {"set", p, lit});
+                else run(e, {"setat", p, num(time.cast<double>()), lit});
+              },
+              py::arg("attr_path"), py::arg("usda_value"), py::arg("time") = py::none())
+          .def("clear", [run](fc::StageEditor& e, const std::string& p) { run(e, {"clear", p}); }, py::arg("attr_path"))
+          .def("create_relationship",
+               [run](fc::StageEditor& e, const std::string& p, bool custom) { run(e, {"rel", p, custom ? "1" : "0"}); },
+               py::arg("path"), py::arg("custom") = true)
+          .def(
+              "set_targets",
+              [run](fc::StageEditor& e, const std::string& p, const std::vector<std::string>& targets) {
+                std::vector<std::string> w{"targets", p};
+                w.insert(w.end(), targets.begin(), targets.end());
+                run(e, w);
+              },
+              py::arg("path"), py::arg("targets"))
+          .def(
+              "add_target",
+              [run, pos](fc::StageEditor& e, const std::string& p, const std::string& target, const std::string& at) {
+                run(e, {"addtarget", p, target, pos(at)});
+              },
+              py::arg("path"), py::arg("target"), py::arg("position") = "back_of_prepend")
+          .def(
+              "set_metadata",
+              [run](fc::StageEditor& e, const std::string& p, const std::string& f, const std::string& lit) {
+                run(e, {"meta", p, f, lit});
+              },
+              py::arg("path"), py::arg("field"), py::arg("usda_value"))
+          .def(
+              "add_arc",
+              [run, pos](fc::StageEditor& e, const std::string& prim, const std::string& kind, const std::string& item,
+                         const std::string& at) { run(e, {"arc", prim, kind, item, pos(at)}); },
+              py::arg("prim_path"), py::arg("kind"), py::arg("usda_item"), py::arg("position") = "back_of_prepend")
+          .def("apply_api_schema",
+               [run](fc::StageEditor& e, const std::string& p, const std::string& s) { run(e, {"api", p, s}); },
+               py::arg("prim_path"), py::arg("schema"))
+          .def(
+              "add_variant",
+              [run](fc::StageEditor& e, const std::string& p, const std::string& s, const std::string& v) {
+                run(e, {"addvariant", p, s, v});
+              },
+              py::arg("prim_path"), py::arg("variant_set"), py::arg("variant"))
+          .def(
+              "set_variant_selection",
+              [run](fc::StageEditor& e, const std::string& p, const std::string& s, const std::string& v) {
+                run(e, {"select", p, s, v});
+              },
+              py::arg("prim_path"), py::arg("variant_set"), py::arg("variant"))
+          .def("add_sublayer", [run](fc::StageEditor& e, const std::string& a) { run(e, {"sublayer", a}); }, py::arg("asset_path"))
+          .def("export_usda", [](fc::StageEditor& e, const std::string& id) { return e.ExportUsda(id); },
+               py::arg("layer_identifier") = "")
+          .def("to_json", [](fc::StageEditor& e) { return fc::ToJson(e.Stage()); })
+          .def("save", [run](fc::StageEditor& e) { run(e, {"save"}); });
+    }
     compose.def("schema_registry_json", []() { return fc::SchemaRegistryToJson(); });
     compose.attr("SCHEMA_REGISTRY_VERSION") = fc::SchemaRegistry::SourceVersion();
     compose.def(
