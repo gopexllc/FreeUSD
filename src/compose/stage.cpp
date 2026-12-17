@@ -357,6 +357,9 @@ struct ComposedStage::Impl {
   ComposedStage* stage = nullptr;
   std::shared_ptr<LayerCache> cache;
   StageOptions options;
+  const LayerStack* root_stack = nullptr;
+
+  bool Loaded(const std::string& path) const { return EffectiveLoadRule(options, path) != LoadRule::None; }
   std::map<std::string, std::unique_ptr<LayerStack>> stacks;
   std::map<std::string, std::unique_ptr<PrimIndex>> indexes;
   std::set<std::string> in_progress;
@@ -503,12 +506,15 @@ struct ComposedStage::Impl {
 
   // ---- prim indexes ----
 
-  static std::string Key(const LayerStack* st, const std::string& path, bool defer) {
-    return st->key + "\n" + path + (defer ? "\n1" : "\n0");
+  static std::string Key(const LayerStack* st, const std::string& path, bool defer, bool payloads) {
+    return st->key + "\n" + path + (defer ? "\n1" : "\n0") + (payloads ? "" : "\nunloaded");
   }
 
-  const PrimIndex& Get(const LayerStack* st, const std::string& path, bool defer) {
-    const std::string key = Key(st, path, defer);
+  // \p payloads: whether payload arcs introduced at this namespace level are composed. As in
+  // OpenUSD, that is decided by the stage prim whose index is being built, also for payloads
+  // reached through its references.
+  const PrimIndex& Get(const LayerStack* st, const std::string& path, bool defer, bool payloads) {
+    const std::string key = Key(st, path, defer, payloads);
     auto it = indexes.find(key);
     if (it != indexes.end()) return *it->second;
     auto idx = std::make_unique<PrimIndex>();
@@ -525,6 +531,7 @@ struct ComposedStage::Impl {
       return ref;
     }
     in_progress.insert(key);
+    idx->payloads_included = payloads;
     Compute(st, path, defer, idx.get());
     in_progress.erase(key);
     const PrimIndex& ref = *idx;
@@ -625,7 +632,9 @@ struct ComposedStage::Impl {
       n.path = path;
       idx->nodes.push_back(n);
     } else {
-      const PrimIndex& parent = Get(st, parent_path, false);
+      // Ancestors in the root layer stack follow the load rules; the ancestors of an arc's
+      // target in another layer stack always have their payloads.
+      const PrimIndex& parent = Get(st, parent_path, false, st == root_stack ? Loaded(parent_path) : true);
       for (std::size_t i = 0; i < parent.nodes.size(); ++i) {
         PrimIndexNode n = parent.nodes[i];
         n.path = ChildPath(n.path, name);
@@ -673,7 +682,7 @@ struct ComposedStage::Impl {
         }
       };
       drop(static_cast<int>(i));
-      const PrimIndex& src = Get(n.stack, source, true);
+      const PrimIndex& src = Get(n.stack, source, true, idx->payloads_included);
       PrimIndexNode as;
       as.stack = n.stack;
       as.path = source;
@@ -719,9 +728,10 @@ struct ComposedStage::Impl {
     }
     // References and payloads.
     for (int pass = 0; pass < 2; ++pass) {
-      if (pass == 1 && !options.load_payloads) break;
       const ArcType arc = pass == 0 ? ArcType::Reference : ArcType::Payload;
       const auto refs = ComposeRefs(st, node.path, pass == 0 ? "references" : "payload");
+      if (pass == 1 && !refs.empty()) idx->has_payload = true;
+      if (pass == 1 && !idx->payloads_included) break;
       int order = 0;
       for (const auto& tr : refs) {
         const Reference& r = tr.item;
@@ -764,7 +774,7 @@ struct ComposedStage::Impl {
           ++order;
           continue;
         }
-        if (!HasSpecs(*target_stack, target)) {
+        if (!HasSpecs(*target_stack, target) && !IndexHasSpecs(target_stack, target, idx->payloads_included)) {
           Error(std::string(ArcTypeName(arc)) + " target <" + target + "> in @" + target_stack->root_identifier + "@ has no specs");
           ++order;
           continue;
@@ -779,6 +789,17 @@ struct ComposedStage::Impl {
     }
   }
 
+  // A target below the root with no specs of its own can still get specs from arcs on its
+  // ancestors (for example a payload on its parent): it counts when its composed index has any.
+  bool IndexHasSpecs(const LayerStack* st, const std::string& target, bool payloads) {
+    if (std::count(target.begin(), target.end(), '/') < 2) return false;
+    const PrimIndex& src = Get(st, target, true, payloads);
+    for (const auto& n : src.nodes) {
+      if (n.stack && HasSpecs(*n.stack, n.path)) return true;
+    }
+    return false;
+  }
+
   static bool HasChild(const PrimIndex& idx, int ni, const LayerStack* st, const std::string& path, ArcType arc) {
     for (int c : idx.nodes[static_cast<std::size_t>(ni)].children) {
       const auto& cn = idx.nodes[static_cast<std::size_t>(c)];
@@ -790,7 +811,8 @@ struct ComposedStage::Impl {
   int AddArc(PrimIndex* idx, int ni, const LayerStack* st, const std::string& target, ArcType arc,
              const std::string& site_path, const LayerOffset& arc_offset, int depth, int order, bool implied,
              bool identity) {
-    const PrimIndex& src = Get(st, target, true);
+    const PrimIndex& src = Get(st, target, true, idx->payloads_included);
+    if (src.has_payload) idx->has_payload = true;
     PrimIndexNode as;
     as.stack = st;
     as.path = target;
@@ -1193,6 +1215,7 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     return nullptr;
   }
   stage->root_stack_ = im.StackFor(root);
+  im.root_stack = stage->root_stack_;
 
   // Instances with the same composition arcs share one prototype.
   std::map<std::string, std::string> prototype_by_key;
@@ -1209,7 +1232,7 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     prim.name = path == "/" ? std::string() : LastElement(path);
     prim.parent = parent;
     prim.prototype_source = proto_source;
-    prim.index = im.Get(stage->root_stack_, source, false);
+    prim.index = im.Get(stage->root_stack_, source, false, im.Loaded(source));
     // Inside a prototype, opinions at the instance's own namespace in the root layer stack
     // (the root node and its ancestral copies) do not count.
     // Only arcs introduced at the instance or below (OpenUSD's instanceable nodes) count: the
@@ -1245,6 +1268,11 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
     stage->prim_index_[path] = me;
     stage->prims_.push_back(std::move(prim));
     ComposedPrim& p = stage->prims_[me];
+    p.has_payload = p.index.has_payload;
+    if (proto_source.empty() && path != "/") {
+      const bool parent_loaded = parent < 0 || stage->prims_[static_cast<std::size_t>(parent)].loaded;
+      p.loaded = parent_loaded && !(p.has_payload && !im.Loaded(source));
+    }
     const bool prototype_root = !proto_source.empty() && path.rfind('/') == 0;
     if (path != "/" && !prototype_root) {
       Value active;
@@ -1351,7 +1379,20 @@ std::unique_ptr<ComposedStage> ComposedStage::Open(const std::string& root_path,
       }
     }
     const std::string child_source = source;
+    const auto& mask = im.options.population_mask;
+    std::vector<std::string> kept;
     for (const auto& n : names) {
+      const std::string child = ChildPath(path, n);
+      // The population mask keeps prims at, above or below its paths (prototypes are kept).
+      if (!mask.empty() && proto_source.empty()) {
+        bool in = false;
+        for (const auto& m : mask) in = in || m == "/" || HasPrefix(child, m) || HasPrefix(m, child);
+        if (!in) continue;
+      }
+      kept.push_back(n);
+    }
+    stage->prims_[me].children = kept;
+    for (const auto& n : kept) {
       populate(ChildPath(path, n), ChildPath(child_source, n), static_cast<int>(me), proto_source, outer_depth);
     }
   };
@@ -1390,7 +1431,7 @@ const ComposedPrim* ComposedStage::GetPrim(const std::string& path) const noexce
 }
 
 const PrimIndex& ComposedStage::IndexFor(const std::string& prim_path) const {
-  return impl_->Get(root_stack_, prim_path, false);
+  return impl_->Get(root_stack_, prim_path, false, impl_->Loaded(prim_path));
 }
 
 std::vector<Opinion> ComposedStage::OpinionsFor(const std::string& path) const {
@@ -2283,6 +2324,91 @@ bool ComposedStage::ResolveAtTimeOrFallback(const std::string& attr_path, double
     }
   }
   return false;
+}
+
+}  // namespace freeusd::compose
+
+namespace freeusd::compose {
+
+LoadRule EffectiveLoadRule(const StageOptions& options, const std::string& path) {
+  if (options.load_rules.empty()) return options.load_payloads ? LoadRule::All : LoadRule::None;
+  // A later rule at a path replaces an earlier one.
+  for (std::size_t i = 0; i < options.load_rules.size(); ++i) {
+    for (std::size_t j = i + 1; j < options.load_rules.size(); ++j) {
+      if (options.load_rules[j].first == options.load_rules[i].first) {
+        StageOptions o = options;
+        o.load_rules.erase(o.load_rules.begin() + static_cast<long>(i));
+        return EffectiveLoadRule(o, path);
+      }
+    }
+  }
+  auto at_or_above = [](const std::string& rule_path, const std::string& p) {
+    return rule_path == "/" || p == rule_path || (p.size() > rule_path.size() && p.compare(0, rule_path.size(), rule_path) == 0 &&
+                                                   p[rule_path.size()] == '/');
+  };
+  // The rule at the nearest path at or above \p path (the last one given wins at a path).
+  const std::pair<std::string, LoadRule>* nearest = nullptr;
+  for (const auto& r : options.load_rules) {
+    if (at_or_above(r.first, path) && (!nearest || r.first.size() >= nearest->first.size())) nearest = &r;
+  }
+  LoadRule rule = LoadRule::All;
+  if (nearest) {
+    rule = nearest->second;
+    if (rule == LoadRule::Only && nearest->first != path) rule = LoadRule::None;
+  }
+  if (rule != LoadRule::None) return rule;
+  // A rule below this prim that loads something makes the prim loaded as well. Only the
+  // top-most rules below the prim count: a rule under another rule below the prim is governed
+  // by that rule.
+  for (const auto& r : options.load_rules) {
+    if (r.second == LoadRule::None || r.first == path || !at_or_above(path, r.first)) continue;
+    bool covered = false;
+    for (const auto& q : options.load_rules) {
+      if (q.first != path && q.first != r.first && at_or_above(path, q.first) && at_or_above(q.first, r.first)) covered = true;
+    }
+    if (!covered) return LoadRule::Only;
+  }
+  return LoadRule::None;
+}
+
+bool ParseLoadRulesAndMask(const std::string& load_rules, const std::string& mask, StageOptions* options,
+                           std::string* err) {
+  auto split = [](const std::string& text) {
+    std::vector<std::string> out;
+    std::string cur;
+    for (char c : text + ",") {
+      if (c == ',' || c == '\n') {
+        std::size_t b = cur.find_first_not_of(" \t\r"), e = cur.find_last_not_of(" \t\r");
+        if (b != std::string::npos) out.push_back(cur.substr(b, e - b + 1));
+        cur.clear();
+      } else {
+        cur += c;
+      }
+    }
+    return out;
+  };
+  auto fail = [&](const std::string& m) {
+    if (err) *err = m;
+    return false;
+  };
+  for (const auto& item : split(load_rules)) {
+    const std::size_t colon = item.rfind(':');
+    if (colon == std::string::npos || item.empty() || item[0] != '/') return fail("bad load rule: " + item);
+    std::string path = item.substr(0, colon), name = item.substr(colon + 1);
+    while (path.size() > 1 && path.back() == ' ') path.pop_back();
+    while (!name.empty() && name.front() == ' ') name.erase(0, 1);
+    LoadRule r;
+    if (name == "all") r = LoadRule::All;
+    else if (name == "only") r = LoadRule::Only;
+    else if (name == "none") r = LoadRule::None;
+    else return fail("bad load rule: " + item);
+    options->load_rules.emplace_back(path, r);
+  }
+  for (const auto& item : split(mask)) {
+    if (item[0] != '/') return fail("bad mask path: " + item);
+    options->population_mask.push_back(item);
+  }
+  return true;
 }
 
 }  // namespace freeusd::compose

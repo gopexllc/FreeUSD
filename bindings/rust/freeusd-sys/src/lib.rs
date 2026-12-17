@@ -3898,6 +3898,12 @@ extern "C" {
         root_path_utf8: *const c_char,
         load_payloads: c_int,
     ) -> *mut FreeusdComposedStage;
+    fn freeusd_composed_stage_open_ex_utf8(
+        root_path_utf8: *const c_char,
+        load_rules_utf8: *const c_char,
+        population_mask_utf8: *const c_char,
+    ) -> *mut FreeusdComposedStage;
+    fn freeusd_composed_stage_prim_load_state(stage: *const FreeusdComposedStage, prim_path_utf8: *const c_char) -> c_int;
     fn freeusd_composed_stage_free(stage: *mut FreeusdComposedStage);
     fn freeusd_composed_stage_to_json_utf8(stage: *const FreeusdComposedStage) -> *mut c_char;
     fn freeusd_composed_stage_error_count(stage: *const FreeusdComposedStage) -> usize;
@@ -4051,6 +4057,29 @@ impl ComposedStage {
             return Err(last_error_message().to_string());
         }
         Ok(Self { ptr })
+    }
+
+    /// Open with payload load rules ("/A:all,/A/B:none,/C:only") and a population mask
+    /// ("/A,/B"); either may be empty.
+    pub fn open_with_load_rules(path: &str, load_rules: &str, population_mask: &str) -> Result<Self, String> {
+        let c = CString::new(path).map_err(|e| e.to_string())?;
+        let r = CString::new(load_rules).map_err(|e| e.to_string())?;
+        let m = CString::new(population_mask).map_err(|e| e.to_string())?;
+        let ptr = unsafe { freeusd_composed_stage_open_ex_utf8(c.as_ptr(), r.as_ptr(), m.as_ptr()) };
+        if ptr.is_null() {
+            return Err(last_error_message().to_string());
+        }
+        Ok(Self { ptr })
+    }
+
+    /// (loaded, has_payload) of a prim, or None when it is not on the stage.
+    pub fn load_state(&self, prim_path: &str) -> Option<(bool, bool)> {
+        let c = CString::new(prim_path).ok()?;
+        let r = unsafe { freeusd_composed_stage_prim_load_state(self.ptr, c.as_ptr()) };
+        if r < 0 {
+            return None;
+        }
+        Some((r & 1 != 0, r & 2 != 0))
     }
 
     /// Stage snapshot as JSON: the cross-language contract text.
@@ -4317,6 +4346,16 @@ mod tests {
             Some("\"chair_high.usdc\"")
         );
         assert_eq!(stage.value_at_time_json("/P.c", 0.0).as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn load_rules() {
+        let root = fixture_path("compose/payload_root.usda");
+        let stage = ComposedStage::open_with_load_rules(root.to_str().unwrap(), "/:none,/C/D:all", "/A,/C").expect("open");
+        assert_eq!(stage.load_state("/A"), Some((false, true)));
+        assert_eq!(stage.load_state("/C/D/Kid"), Some((true, false)));
+        assert_eq!(stage.load_state("/B"), None);
+        assert!(ComposedStage::open_with_load_rules(root.to_str().unwrap(), "/A:sometimes", "").is_err());
     }
 
     #[test]

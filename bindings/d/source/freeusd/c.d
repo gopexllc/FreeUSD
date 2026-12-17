@@ -325,6 +325,9 @@ char* freeusd_composed_stage_to_json_utf8(const(FreeusdComposedStage)* stage);
 size_t freeusd_composed_stage_error_count(const(FreeusdComposedStage)* stage);
 char* freeusd_composed_stage_error_utf8(const(FreeusdComposedStage)* stage, size_t index);
 int freeusd_composed_stage_prim_paths_utf8(const(FreeusdComposedStage)* stage, char*** out_paths, size_t* out_count);
+FreeusdComposedStage* freeusd_composed_stage_open_ex_utf8(const(char)* root_path_utf8, const(char)* load_rules_utf8,
+                                                          const(char)* population_mask_utf8);
+int freeusd_composed_stage_prim_load_state(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8);
 int freeusd_composed_stage_specifier(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8);
 char* freeusd_composed_stage_value_at_time_json_utf8(const(FreeusdComposedStage)* stage,
     const(char)* attr_path_utf8, double time);

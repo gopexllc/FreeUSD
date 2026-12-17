@@ -2473,6 +2473,34 @@ func OpenComposedStage(path string, loadPayloads bool) (*ComposedStage, error) {
 	return &ComposedStage{p: p}, nil
 }
 
+// OpenComposedStageWithLoadRules opens a root layer with payload load rules written as
+// "/A:all,/A/B:none,/C:only" and a population mask written as "/A,/B" (either may be empty).
+func OpenComposedStageWithLoadRules(path, loadRules, populationMask string) (*ComposedStage, error) {
+	cs := C.CString(path)
+	defer C.free(unsafe.Pointer(cs))
+	cr := C.CString(loadRules)
+	defer C.free(unsafe.Pointer(cr))
+	cm := C.CString(populationMask)
+	defer C.free(unsafe.Pointer(cm))
+	p := C.freeusd_composed_stage_open_ex_utf8(cs, cr, cm)
+	if p == nil {
+		return nil, lastError()
+	}
+	return &ComposedStage{p: p}, nil
+}
+
+// LoadState reports whether a prim is loaded and whether it has a payload; ok is false when
+// the prim is not on the stage.
+func (s *ComposedStage) LoadState(primPath string) (loaded, hasPayload, ok bool) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	r := int(C.freeusd_composed_stage_prim_load_state(s.p, cp))
+	if r < 0 {
+		return false, false, false
+	}
+	return r&1 != 0, r&2 != 0, true
+}
+
 // Close releases the stage.
 func (s *ComposedStage) Close() {
 	if s != nil && s.p != nil {

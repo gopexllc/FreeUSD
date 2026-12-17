@@ -134,6 +134,10 @@ struct PrimIndex {
   std::vector<PrimIndexNode> nodes;
   std::vector<int> strength_order;  ///< Node indices, strong to weak.
   std::vector<std::string> errors;
+  /// Payload arcs introduced at this namespace level were composed.
+  bool payloads_included = true;
+  /// Payload arcs are authored at this namespace level (included or not).
+  bool has_payload = false;
 };
 
 /// An opinion: one spec in one layer, with the node that brought it in.
@@ -144,13 +148,32 @@ struct Opinion {
   LayerOffset offset;  ///< Layer time to stage time.
 };
 
+/// Payload load rules, as in OpenUSD's UsdStageLoadRules: ``All`` loads a prim and its
+/// descendants, ``Only`` the prim but not its descendants, ``None`` neither.
+enum class LoadRule { All, Only, None };
+
 struct StageOptions {
+  /// Used when \p load_rules is empty: true loads every payload, false none.
   bool load_payloads = true;
+  /// Load rules by prim path. The rule at the nearest path at or above a prim applies; a prim
+  /// with a loading rule below it is loaded too (as ``Only``). Paths without any rule load.
+  std::vector<std::pair<std::string, LoadRule>> load_rules;
+  /// Population mask: when not empty, only prims at, above or below these paths are populated.
+  std::vector<std::string> population_mask;
   /// Variant selections used when no opinion selects one: set name -> ordered fallbacks.
   std::map<std::string, std::vector<std::string>> variant_fallbacks;
 };
 
 class ComposedStage;
+
+/// The effective load rule for \p path under \p options.
+FREEUSD_API LoadRule EffectiveLoadRule(const StageOptions& options, const std::string& path);
+
+/// Parse load rules written as "/A:all,/A/B:none,/C:only" (comma or newline separated) into
+/// \p options->load_rules, and a mask written as "/A,/B" into \p options->population_mask.
+/// Either text may be empty. Returns false with \p err set on a malformed entry.
+FREEUSD_API bool ParseLoadRulesAndMask(const std::string& load_rules, const std::string& mask, StageOptions* options,
+                                       std::string* err = nullptr);
 
 /// A composed prim.
 struct ComposedPrim {
@@ -167,6 +190,10 @@ struct ComposedPrim {
   std::string prototype;  ///< For an instance: its prototype's path ("/__Prototype_N").
   /// For a prim in a prototype: the instance path the prototype was built from ("" otherwise).
   std::string prototype_source;
+  /// The prim has a payload arc (directly or through a reference), loaded or not.
+  bool has_payload = false;
+  /// False when this prim or an ancestor has a payload that the load rules leave unloaded.
+  bool loaded = true;
   int parent = -1;
 };
 

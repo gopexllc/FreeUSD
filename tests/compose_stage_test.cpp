@@ -23,6 +23,10 @@
 
 using freeusd::compose::ComposedStage;
 using freeusd::usdc::Value;
+using freeusd::compose::EffectiveLoadRule;
+using freeusd::compose::LoadRule;
+using freeusd::compose::ParseLoadRulesAndMask;
+using freeusd::compose::StageOptions;
 
 namespace {
 
@@ -289,6 +293,41 @@ void TestVariableExpressions() {
   Check(!v.strings.empty() && v.strings[0] == "textures/chair.png", "expr: asset value in root stack");
 }
 
+// Load state as "path(U)(P)" items: (U) not loaded, (P) has a payload.
+std::string LoadState(const std::string& rules, const std::string& mask) {
+  StageOptions opt;
+  std::string err;
+  if (!ParseLoadRulesAndMask(rules, mask, &opt, &err)) return "parse error: " + err;
+  auto stage = ComposedStage::Open(Fixture("payload_root.usda"), opt, &err);
+  if (!stage) return "open error: " + err;
+  std::string out;
+  for (const auto& p : stage->Prims()) {
+    if (p.path == "/") continue;
+    out += (out.empty() ? "" : " ") + p.path + (p.loaded ? "" : "(U)") + (p.has_payload ? "(P)" : "");
+  }
+  return out;
+}
+
+void TestLoadRules() {
+  // Expected results checked against OpenUSD v26.11 (scripts/load_openusd_conformance.py).
+  const char* cases[][3] = {
+      {"", "", "/A(P) /A/Kid /B(P) /B/Kid /C /C/D(P) /C/D/Kid /C/E"},
+      {"/:none", "", "/A(U)(P) /B(U)(P) /C /C/D(U)(P) /C/E"},
+      {"/:none,/C/D:all", "", "/A(U)(P) /B(U)(P) /C /C/D(P) /C/D/Kid /C/E"},
+      {"/A:none", "/A,/C/E", "/A(U)(P) /C /C/E"},
+  };
+  for (const auto& c : cases) {
+    const std::string got = LoadState(c[0], c[1]);
+    Check(got == c[2], std::string("load rules '") + c[0] + "' mask '" + c[1] + "': " + got);
+  }
+  StageOptions o;
+  Check(!ParseLoadRulesAndMask("/A:maybe", "", &o), "bad load rule rejected");
+  ParseLoadRulesAndMask("/:none,/C/K0:none,/C/K0/K1:only", "", &o);
+  Check(EffectiveLoadRule(o, "/C") == LoadRule::None, "rule under a None rule does not load the ancestor");
+  Check(EffectiveLoadRule(o, "/C/K0") == LoadRule::Only, "None prim with a loading rule below is Only");
+  Check(EffectiveLoadRule(o, "/C/K0/K1/X") == LoadRule::None, "below an Only rule is None");
+}
+
 void TestSplines() {
   namespace u = freeusd::usdc;
   // Values checked against OpenUSD v26.11 (scripts/spline_openusd_conformance.py).
@@ -352,6 +391,7 @@ int main() {
   TestValueClips();
   TestVariableExpressions();
   TestSplines();
+  TestLoadRules();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

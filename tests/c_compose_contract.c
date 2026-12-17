@@ -213,6 +213,25 @@ int main(void) {
     if (ss) freeusd_composed_stage_free(ss);
   }
 
+  /* Payload load rules and population masks (checked against OpenUSD). */
+  {
+    FreeusdComposedStage* ls = freeusd_composed_stage_open_ex_utf8(FREEUSD_TEST_FIXTURES_DIR "/compose/payload_root.usda",
+                                                                  "/:none,/C/D:all", "/A,/C");
+    int a = ls ? freeusd_composed_stage_prim_load_state(ls, "/A") : -9;
+    int d = ls ? freeusd_composed_stage_prim_load_state(ls, "/C/D") : -9;
+    int k = ls ? freeusd_composed_stage_prim_load_state(ls, "/C/D/Kid") : -9;
+    int b = ls ? freeusd_composed_stage_prim_load_state(ls, "/B") : -9;
+    if (a != 2 || d != 3 || k != 1 || b != -1) {
+      fprintf(stderr, "FAIL load rules: %d %d %d %d\n", a, d, k, b);
+      g_fail = 1;
+    }
+    if (ls) freeusd_composed_stage_free(ls);
+    if (freeusd_composed_stage_open_ex_utf8(FREEUSD_TEST_FIXTURES_DIR "/compose/payload_root.usda", "/A:sometimes", "")) {
+      fprintf(stderr, "FAIL bad load rule accepted\n");
+      g_fail = 1;
+    }
+  }
+
   /* Variable expressions. */
   {
     char* r = freeusd_evaluate_variable_expression_json_utf8("`\"${A}/f\"`", "{ string A = \"x\" }");

@@ -418,6 +418,33 @@ PYBIND11_MODULE(_native, m) {
               return s;
             },
             py::arg("path"), py::arg("load_payloads") = true)
+        .def_static(
+            "open_with_load_rules",
+            [](const std::string& path, const std::vector<std::pair<std::string, std::string>>& rules,
+               const std::vector<std::string>& mask) {
+              fc::StageOptions opt;
+              std::string text, mtext, err;
+              for (const auto& [p, r] : rules) text += (text.empty() ? "" : ",") + p + ":" + r;
+              for (const auto& m : mask) mtext += (mtext.empty() ? "" : ",") + m;
+              if (!fc::ParseLoadRulesAndMask(text, mtext, &opt, &err)) throw py::value_error(err);
+              auto s = fc::ComposedStage::Open(path, opt, &err);
+              if (!s) throw std::runtime_error(err.empty() ? "cannot open stage" : err);
+              return s;
+            },
+            py::arg("path"), py::arg("load_rules") = std::vector<std::pair<std::string, std::string>>(),
+            py::arg("population_mask") = std::vector<std::string>())
+        .def("is_loaded",
+             [](const fc::ComposedStage& s, const std::string& path) -> py::object {
+               const auto* p = s.GetPrim(path);
+               if (!p) return py::none();
+               return py::bool_(p->loaded);
+             })
+        .def("has_payload",
+             [](const fc::ComposedStage& s, const std::string& path) -> py::object {
+               const auto* p = s.GetPrim(path);
+               if (!p) return py::none();
+               return py::bool_(p->has_payload);
+             })
         .def(
             "to_json",
             [](const fc::ComposedStage& s, bool schema) {
