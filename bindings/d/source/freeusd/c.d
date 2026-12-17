@@ -337,5 +337,11 @@ int freeusd_composed_stage_has_api(const(FreeusdComposedStage)* stage, const(cha
     const(char)* api_name_utf8);
 char* freeusd_composed_stage_value_or_fallback_json_utf8(const(FreeusdComposedStage)* stage,
     const(char)* attr_path_utf8, double time);
+char* freeusd_composed_stage_collection_paths_json_utf8(const(FreeusdComposedStage)* stage,
+    const(char)* collection_path_utf8);
+int freeusd_composed_stage_collection_includes(const(FreeusdComposedStage)* stage,
+    const(char)* collection_path_utf8, const(char)* path_utf8);
+char* freeusd_composed_stage_match_path_expression_json_utf8(const(FreeusdComposedStage)* stage,
+    const(char)* expression_utf8, const(char)* anchor_utf8, int include_properties);
 const(char)* freeusd_schema_registry_version();
 char* freeusd_schema_registry_json_utf8();

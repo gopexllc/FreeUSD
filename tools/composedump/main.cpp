@@ -2,6 +2,8 @@
 // composedump: print a composed stage (freeusd::compose) as JSON for differential tests.
 //
 //   freeusd_composedump [--no-payloads] [--times t1,t2,...] root.usda
+//   freeusd_composedump --collection /Prim.collection:name root.usda   (included paths)
+//   freeusd_composedump --match "<expression>" [--anchor /Prim] [--props] root.usda
 //
 // Output: {"errors": [...], "prims": [{"path", "specifier", "typeName", "active", "kind",
 // "children", "properties", "variants", "attrs": {name: {"default", "samples", "at": [...]}},
@@ -12,6 +14,7 @@
 #include <string>
 #include <vector>
 
+#include "freeusd/compose/collection.hpp"
 #include "freeusd/compose/json.hpp"
 #include "freeusd/compose/stage.hpp"
 
@@ -24,11 +27,17 @@ int main(int argc, char** argv) {
   const char* root = nullptr;
   bool with_schema = false;
   std::string show;  // --opinions <path>: print the prim index and opinions instead
+  std::string collection, match, anchor = "/";
+  bool props = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--no-payloads") opt.load_payloads = false;
     else if (a == "--schema") with_schema = true;
     else if (a == "--opinions" && i + 1 < argc) show = argv[++i];
+    else if (a == "--collection" && i + 1 < argc) collection = argv[++i];
+    else if (a == "--match" && i + 1 < argc) match = argv[++i];
+    else if (a == "--anchor" && i + 1 < argc) anchor = argv[++i];
+    else if (a == "--props") props = true;
     else if (a == "--times" && i + 1 < argc) {
       times.clear();
       std::stringstream ss(argv[++i]);
@@ -45,6 +54,17 @@ int main(int argc, char** argv) {
   if (!stage) {
     std::fprintf(stderr, "%s\n", err.c_str());
     return 1;
+  }
+  if (!collection.empty() || !match.empty()) {
+    std::string cerr;
+    const auto paths = collection.empty() ? MatchPathExpression(*stage, match, anchor, props, &cerr)
+                                          : ComputeCollectionIncludedPaths(*stage, collection, &cerr);
+    if (!cerr.empty()) {
+      std::fprintf(stderr, "%s\n", cerr.c_str());
+      return 1;
+    }
+    for (const auto& p : paths) std::printf("%s\n", p.c_str());
+    return 0;
   }
   if (!show.empty()) {
     std::string prim = show.substr(0, show.find('.', show.rfind('/')));

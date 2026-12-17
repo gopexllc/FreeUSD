@@ -9,6 +9,7 @@
 #include <sstream>
 
 #include "freeusd/ar/defaultResolver.hpp"
+#include "freeusd/compose/collection.hpp"
 #include "freeusd/ar/resolvedPath.hpp"
 #include "freeusd/gf/bbox3d.hpp"
 #include "freeusd/gf/matrix4d.hpp"
@@ -430,6 +431,29 @@ PYBIND11_MODULE(_native, m) {
                if (!s.ResolveAtTimeOrFallback(attr, time, &v)) return py::none();
                return py::str(fc::ValueToJson(v));
              })
+        .def("collection_paths",
+             [](const fc::ComposedStage& s, const std::string& collection) {
+               std::string err;
+               auto out = fc::ComputeCollectionIncludedPaths(s, collection, &err);
+               if (!err.empty()) throw py::value_error(err);
+               return out;
+             })
+        .def("collection_includes",
+             [](const fc::ComposedStage& s, const std::string& collection, const std::string& path) {
+               std::string err;
+               const bool in = fc::CollectionIncludesPath(s, collection, path, &err);
+               if (!err.empty()) throw py::value_error(err);
+               return in;
+             })
+        .def(
+            "match_path_expression",
+            [](const fc::ComposedStage& s, const std::string& expr, const std::string& anchor, bool props) {
+              std::string err;
+              auto out = fc::MatchPathExpression(s, expr, anchor, props, &err);
+              if (!err.empty()) throw py::value_error(err);
+              return out;
+            },
+            py::arg("expression"), py::arg("anchor") = "/", py::arg("include_properties") = false)
         .def("errors", [](const fc::ComposedStage& s) { return s.Errors(); })
         .def("prim_paths",
              [](const fc::ComposedStage& s) {

@@ -107,6 +107,12 @@ def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
     if failing:
         rows.append(("Failing seeds this week", ", ".join(failing[:30])))
 
+    _, out = run([oracle, "-I", "scripts/compose_openusd_conformance.py", dump, "--seeds", "60", "--instancing"], timeout=7200)
+    rows.append(("Instancing scenes, seeds 0-59", last_match(r"^compose: (.*)$", out) or "did not finish"))
+    _, out = run([sys.executable, "scripts/collection_openusd_conformance.py", dump, "--seeds", "100",
+                  "--oracle-python", oracle], timeout=7200)
+    rows.append(("Collections, seeds 0-99", last_match(r"^collections: (.*)$", out) or "did not finish"))
+
     _, out = run([oracle, "-I", "scripts/schema_openusd_conformance.py", dump])
     rows.append(("Schema registry vs OpenUSD", last_match(r"^schemas: (.*)$", out) or "did not finish"))
     return rows

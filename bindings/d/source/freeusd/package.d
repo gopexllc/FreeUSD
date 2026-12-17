@@ -504,6 +504,16 @@ private string borrowedCString(const(char)* value) {
     return fromStringz(value).idup;
 }
 
+private string[] pathList(char* p) {
+    import std.json : parseJSON;
+    if (p is null)
+        throw new FreeUsdException(lastErrorMessage());
+    string[] out_;
+    foreach (v; parseJSON(takeOwnedCString(p)).array)
+        out_ ~= v.str;
+    return out_;
+}
+
 private string takeOwnedCString(char* value) {
     if (value is null) {
         return "";
@@ -751,6 +761,22 @@ final class ComposedStage {
         return freeusd_composed_stage_has_api(handle, primPath.toStringz, apiName.toStringz);
     }
 
+    /// Paths a collection ("/Prim.collection:name") includes, sorted.
+    string[] collectionPaths(string collectionPath) {
+        return pathList(freeusd_composed_stage_collection_paths_json_utf8(handle, collectionPath.toStringz));
+    }
+
+    /// 1 when path is in the collection, 0 when not, -1 on error.
+    int collectionIncludes(string collectionPath, string path) {
+        return freeusd_composed_stage_collection_includes(handle, collectionPath.toStringz, path.toStringz);
+    }
+
+    /// Stage prims (and properties) a path expression matches, sorted.
+    string[] matchPathExpression(string expression, string anchor = "/", bool includeProperties = false) {
+        return pathList(freeusd_composed_stage_match_path_expression_json_utf8(handle, expression.toStringz,
+            anchor.toStringz, includeProperties ? 1 : 0));
+    }
+
     /// Like valueAtTimeJson, falling back to the schema's fallback value.
     string valueOrFallbackJson(string attrPath, double time) {
         auto p = freeusd_composed_stage_value_or_fallback_json_utf8(handle, attrPath.toStringz, time);
@@ -796,6 +822,11 @@ unittest {
     assert(stage.hasApi("/World/Ground", "CollectionAPI:lights") == 1);
     assert(stage.valueOrFallbackJson("/World/Ground.orientation", 0.0) == `"rightHanded"`);
     assert(schemaRegistryVersion() == "26.11");
+    auto coll = ComposedStage.open("../../tests/fixtures/compose/collection_root.usda");
+    assert(coll.collectionPaths("/World.collection:lights") == ["/World/Lights", "/World/Lights/Key"]);
+    assert(coll.collectionIncludes("/World.collection:lights", "/World/Lights/Off") == 0);
+    assert(coll.matchPathExpression("//{isa:Gprim}") == ["/World/Set/Floor"]);
+    coll.close();
     assert(schemaRegistryJson().canFind(`"name":"Mesh"`));
     stage.close();
 }

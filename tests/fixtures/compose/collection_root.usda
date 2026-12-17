@@ -1,0 +1,51 @@
+#usda 1.0
+
+def Xform "World" (
+    prepend apiSchemas = ["CollectionAPI:lights", "CollectionAPI:props", "CollectionAPI:models", "CollectionAPI:both"]
+    kind = "assembly"
+)
+{
+    uniform token collection:lights:expansionRule = "expandPrims"
+    rel collection:lights:includes = [</World/Lights>]
+    rel collection:lights:excludes = [</World/Lights/Off>]
+
+    uniform token collection:props:expansionRule = "explicitOnly"
+    rel collection:props:includes = [</World/Set/Chair>, </World/Set/Chair.size>]
+
+    pathExpression collection:models:membershipExpression = "//{kind:component} - /World/Set/Table"
+
+    pathExpression collection:both:membershipExpression = "%/World:models + Lights/*"
+
+    def Scope "Lights"
+    {
+        def Xform "Key"
+        {
+        }
+        def Xform "Off"
+        {
+            def Xform "Bulb"
+            {
+            }
+        }
+    }
+
+    def Xform "Set" (
+        kind = "group"
+    )
+    {
+        def Xform "Chair" (
+            kind = "component"
+        )
+        {
+            float size = 1
+        }
+        def Xform "Table" (
+            kind = "component"
+        )
+        {
+        }
+        def Mesh "Floor"
+        {
+        }
+    }
+}

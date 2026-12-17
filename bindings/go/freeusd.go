@@ -18,6 +18,7 @@ package freeusd
 import "C"
 
 import (
+	"encoding/json"
 	"errors"
 	"unsafe"
 )
@@ -2492,6 +2493,46 @@ func (s *ComposedStage) ValueOrFallbackJSON(attrPath string, time float64) (stri
 	cs := C.CString(attrPath)
 	defer C.free(unsafe.Pointer(cs))
 	return takeCString(C.freeusd_composed_stage_value_or_fallback_json_utf8(s.p, cs, C.double(time)))
+}
+
+// CollectionPaths returns the paths a collection ("/Prim.collection:name") includes, sorted.
+func (s *ComposedStage) CollectionPaths(collectionPath string) ([]string, error) {
+	cs := C.CString(collectionPath)
+	defer C.free(unsafe.Pointer(cs))
+	return s.pathList(C.freeusd_composed_stage_collection_paths_json_utf8(s.p, cs))
+}
+
+// CollectionIncludes reports whether path is in the collection; ok is false on error.
+func (s *ComposedStage) CollectionIncludes(collectionPath, path string) (in bool, ok bool) {
+	cc, cp := C.CString(collectionPath), C.CString(path)
+	defer C.free(unsafe.Pointer(cc))
+	defer C.free(unsafe.Pointer(cp))
+	return s.triState(C.freeusd_composed_stage_collection_includes(s.p, cc, cp))
+}
+
+// MatchPathExpression returns the stage prims (and properties, when includeProperties is set)
+// that a path expression matches, sorted. Relative patterns are anchored at anchor.
+func (s *ComposedStage) MatchPathExpression(expression, anchor string, includeProperties bool) ([]string, error) {
+	ce, ca := C.CString(expression), C.CString(anchor)
+	defer C.free(unsafe.Pointer(ce))
+	defer C.free(unsafe.Pointer(ca))
+	props := C.int(0)
+	if includeProperties {
+		props = 1
+	}
+	return s.pathList(C.freeusd_composed_stage_match_path_expression_json_utf8(s.p, ce, ca, props))
+}
+
+func (s *ComposedStage) pathList(p *C.char) ([]string, error) {
+	text, ok := takeCString(p)
+	if !ok {
+		return nil, lastError()
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // SchemaRegistryVersion is the OpenUSD version the embedded schema data comes from.

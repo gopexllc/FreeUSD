@@ -1309,6 +1309,29 @@ FREEUSD_C_API int freeusd_composed_stage_has_api(const FreeusdComposedStage* sta
 FREEUSD_C_API char* freeusd_composed_stage_value_or_fallback_json_utf8(const FreeusdComposedStage* stage,
                                                                        const char* attr_path_utf8, double time);
 
+/**
+ * Paths a collection includes, as a JSON array of strings, sorted (UsdCollectionAPI
+ * ComputeIncludedPaths with the default traversal). @p collection_path_utf8 is
+ * "/Prim.collection:name". NULL with an error message when the collection or its membership
+ * expression cannot be read. Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_collection_paths_json_utf8(const FreeusdComposedStage* stage,
+                                                                      const char* collection_path_utf8);
+
+/** 1 when @p path_utf8 (prim or property) is in the collection, 0 when not, -1 on error. */
+FREEUSD_C_API int freeusd_composed_stage_collection_includes(const FreeusdComposedStage* stage,
+                                                             const char* collection_path_utf8, const char* path_utf8);
+
+/**
+ * Stage prims (and, when @p include_properties is nonzero, their properties) that a path
+ * expression matches, as a sorted JSON array. Relative patterns are anchored at
+ * @p anchor_utf8 (NULL means "/"). NULL with an error message on a syntax error.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_match_path_expression_json_utf8(const FreeusdComposedStage* stage,
+                                                                           const char* expression_utf8,
+                                                                           const char* anchor_utf8,
+                                                                           int include_properties);
+
 /** OpenUSD version the embedded schema data was taken from (static string, e.g. "26.11"). */
 FREEUSD_C_API const char* freeusd_schema_registry_version(void);
 

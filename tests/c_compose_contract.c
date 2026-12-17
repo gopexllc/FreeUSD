@@ -118,6 +118,32 @@ int main(void) {
   }
   freeusd_string_free(v);
   freeusd_composed_stage_free(stage);
+  /* Collections and path expressions. */
+  snprintf(root, sizeof root, "%s/compose/collection_root.usda", FREEUSD_TEST_FIXTURES_DIR);
+  stage = freeusd_composed_stage_open_utf8(root, 1);
+  if (!stage) return 1;
+  v = freeusd_composed_stage_collection_paths_json_utf8(stage, "/World.collection:lights");
+  if (!v || strcmp(v, "[\"/World/Lights\",\"/World/Lights/Key\"]") != 0) {
+    fprintf(stderr, "FAIL collection paths: %s\n", v ? v : "(null)");
+    g_fail = 1;
+  }
+  freeusd_string_free(v);
+  if (freeusd_composed_stage_collection_includes(stage, "/World.collection:lights", "/World/Lights/Key") != 1 ||
+      freeusd_composed_stage_collection_includes(stage, "/World.collection:lights", "/World/Lights/Off") != 0) {
+    fprintf(stderr, "FAIL collection includes\n");
+    g_fail = 1;
+  }
+  v = freeusd_composed_stage_match_path_expression_json_utf8(stage, "//{isa:Gprim}", NULL, 0);
+  if (!v || strcmp(v, "[\"/World/Set/Floor\"]") != 0) {
+    fprintf(stderr, "FAIL match: %s\n", v ? v : "(null)");
+    g_fail = 1;
+  }
+  freeusd_string_free(v);
+  if (freeusd_composed_stage_match_path_expression_json_utf8(stage, "/A &", NULL, 0) != NULL) {
+    fprintf(stderr, "FAIL match syntax error\n");
+    g_fail = 1;
+  }
+  freeusd_composed_stage_free(stage);
   char* reg = freeusd_schema_registry_json_utf8();
   if (!reg || strcmp(freeusd_schema_registry_version(), "26.11") != 0 || !strstr(reg, "\"name\":\"Mesh\"")) {
     fprintf(stderr, "FAIL registry json\n");

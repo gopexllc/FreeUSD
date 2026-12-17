@@ -62,7 +62,7 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | Composition | Value clips | missing |
 | Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | partial: all but clips and splines in `freeusd::compose` |
 | Stage | Load / unload payloads, population masks, edit targets that write | partial |
-| Stage | Collections and path expressions | missing |
+| Stage | Collections and path expressions | implemented in `freeusd::compose` (see [collections.md](collections.md)): 191 of 200 random scenes match OpenUSD, all prim membership matches |
 | Spec 1.1 | Animation splines, variable expressions | planned |
 | Compliance | Run the spec's compliance framework against FreeUSD and publish the score | missing |
 
