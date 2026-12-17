@@ -401,7 +401,15 @@ int ArcRank(ArcType t) {
 
 // ---- the engine -----------------------------------------------------------------------------------
 
+namespace clipdetail {
+struct ClipSet;
+}  // namespace clipdetail
+
 struct ComposedStage::Impl {
+  /// Value clip sets for the attributes of the prim with index \p idx, strongest first.
+  std::vector<clipdetail::ClipSet> ClipSetsFor(const PrimIndex& idx);
+  bool ClipsFor(const ComposedStage& stage, const std::string& attr_path, std::vector<clipdetail::ClipSet>* sets,
+                const PrimIndex** idx, std::string* prop);
   ComposedStage* stage = nullptr;
   std::shared_ptr<LayerCache> cache;
   StageOptions options;
@@ -1637,7 +1645,350 @@ bool SampleAt(const freeusd::usdc::TimeSamples& ts, double t, Value* out) {
 
 }  // namespace
 
+// ---- value clips ----
+
+namespace clipdetail {
+
+struct ClipSet {
+  std::string name;
+  std::vector<std::shared_ptr<const Layer>> clips;  // null when a clip could not be opened
+  std::string prim_path;                             // prim in the clip layers for this attribute's prim
+  std::vector<std::pair<double, double>> active;     // (layer time, clip index)
+  std::vector<std::pair<double, double>> times;      // (layer time, clip time)
+  int node = 0;
+  std::size_t layer_index = 0;  // anchoring layer within the node's layer stack
+  LayerOffset offset;           // anchoring layer time to stage time
+};
+
+}  // namespace clipdetail
+
+namespace {
+
+using clipdetail::ClipSet;
+
+// Left side of a jump in a clip times mapping, as OpenUSD reports it.
+constexpr double kClipJumpEpsilon = 20e6 * 2.220446049250313e-16;
+
+const Value* DictGet(const Dictionary& d, const std::string& key) {
+  for (std::size_t i = 0; i < d.keys.size(); ++i) {
+    if (d.keys[i] == key) return &d.values[i];
+  }
+  return nullptr;
+}
+
+std::vector<std::pair<double, double>> Pairs2(const Value* v) {
+  std::vector<std::pair<double, double>> out;
+  if (!v) return out;
+  for (std::size_t i = 0; i + 1 < v->reals.size(); i += 2) out.push_back({v->reals[i], v->reals[i + 1]});
+  return out;
+}
+
+double ScalarReal(const Value* v, double fallback) {
+  if (!v) return fallback;
+  if (!v->reals.empty()) return v->reals[0];
+  if (!v->ints.empty()) return static_cast<double>(v->ints[0]);
+  return fallback;
+}
+
+// Clip time for a layer time.
+double MapClipTime(const ClipSet& c, double t) {
+  const auto& m = c.times;
+  if (m.empty()) return t;
+  std::size_t i = 0;
+  if (t < m.front().first) {
+    // Held at the first time; at a jump there, its right side.
+    while (i + 1 < m.size() && m[i + 1].first == m.front().first) ++i;
+    return m[i].second;
+  }
+  for (std::size_t k = 0; k < m.size(); ++k) {
+    if (m[k].first <= t) i = k;  // at a jump, the right side
+  }
+  if (i + 1 >= m.size()) return m.back().second;
+  const auto& a = m[i];
+  const auto& b = m[i + 1];
+  if (b.first == a.first) return a.second;
+  return a.second + (t - a.first) * (b.second - a.second) / (b.first - a.first);
+}
+
+int ActiveClip(const ClipSet& c, double t) {
+  if (c.active.empty()) return -1;
+  int idx = static_cast<int>(c.active.front().second);
+  for (const auto& [s, i] : c.active) {
+    if (s <= t) idx = static_cast<int>(i);
+  }
+  return idx;
+}
+
+const freeusd::usdc::TimeSamples* ClipSamples(const Layer& layer, const std::string& attr) {
+  const Value* ts = layer.FindField(attr, "timeSamples");
+  return ts && ts->time_samples && !ts->time_samples->times.empty() ? ts->time_samples.get() : nullptr;
+}
+
+// Expand template clip metadata into asset paths, active and times.
+void ExpandTemplate(const Dictionary& d, std::vector<std::string>* assets, ClipSet* c) {
+  const Value* tpl = DictGet(d, "templateAssetPath");
+  // OpenUSD only accepts a string here (an asset-valued templateAssetPath voids the clip set).
+  if (!tpl || tpl->strings.empty() || tpl->type != ValueType::String) return;
+  const std::string pattern = tpl->strings[0];
+  const double start = ScalarReal(DictGet(d, "templateStartTime"), 0);
+  const double end = ScalarReal(DictGet(d, "templateEndTime"), 0);
+  const double stride = ScalarReal(DictGet(d, "templateStride"), 0);
+  const Value* offv = DictGet(d, "templateActiveOffset");
+  const bool has_off = offv && (!offv->reals.empty() || !offv->ints.empty());
+  const double active_offset = ScalarReal(offv, 0);
+  if (stride <= 0 || end < start) return;
+  const std::size_t h0 = pattern.find('#');
+  if (h0 == std::string::npos) return;
+  std::size_t h1 = h0;
+  while (h1 < pattern.size() && (pattern[h1] == '#' || pattern[h1] == '.')) ++h1;
+  while (h1 > h0 && pattern[h1 - 1] == '.') --h1;
+  const std::string hashes = pattern.substr(h0, h1 - h0);
+  const std::size_t dot = hashes.find('.');
+  const int int_digits = static_cast<int>(dot == std::string::npos ? hashes.size() : dot);
+  const int frac_digits = dot == std::string::npos ? 0 : static_cast<int>(hashes.size() - dot - 1);
+  int index = 0;
+  for (double t = start; t <= end + 1e-9; t += stride, ++index) {
+    char buf[64];
+    if (frac_digits > 0) std::snprintf(buf, sizeof buf, "%0*.*f", int_digits + frac_digits + 1, frac_digits, t);
+    else std::snprintf(buf, sizeof buf, "%0*d", int_digits, static_cast<int>(std::lround(t)));
+    assets->push_back(pattern.substr(0, h0) + buf + pattern.substr(h1));
+    c->active.push_back({has_off ? t + active_offset : t, static_cast<double>(index)});
+    c->times.push_back({t, t});
+    if (has_off) c->times.back().first = t + active_offset;
+  }
+}
+
+}  // namespace
+
+// Clip sets that apply to \p attr_path, ordered by strength.
+std::vector<ClipSet> ComposedStage::Impl::ClipSetsFor(const PrimIndex& idx) {
+  Impl& impl = *this;
+  std::vector<ClipSet> out;
+  for (int ni : idx.strength_order) {
+    const auto& n = idx.nodes[static_cast<std::size_t>(ni)];
+    if (n.inert || n.path.empty()) continue;
+    std::set<std::string> seen;
+    for (std::string q = n.path; !q.empty() && q != "/"; q = ParentPath(q)) {
+      if (q.back() == '}') continue;
+      // Compose the clips dictionary at q across the stack, strongest first.
+      std::vector<std::string> names;
+      std::map<std::string, Dictionary> sets;
+      std::map<std::string, std::size_t> anchor;
+      std::map<std::string, std::string> asset_layer;
+      for (std::size_t li = 0; li < n.stack->layers.size(); ++li) {
+        const auto& e = n.stack->layers[li];
+        const Value* clips = e.layer->FindField(q, "clips");
+        if (!clips || !clips->dictionary) continue;
+        const Dictionary& d = *clips->dictionary;
+        for (std::size_t k = 0; k < d.keys.size(); ++k) {
+          const std::string& name = d.keys[k];
+          if (seen.count(name) || !d.values[k].dictionary) continue;
+          auto it = sets.find(name);
+          if (it == sets.end()) {
+            names.push_back(name);
+            sets[name] = *d.values[k].dictionary;
+            anchor[name] = li;
+            asset_layer[name] = e.layer->Identifier();
+          } else {
+            Dictionary& into = it->second;
+            const Dictionary& weak = *d.values[k].dictionary;
+            for (std::size_t j = 0; j < weak.keys.size(); ++j) {
+              if (!DictGet(into, weak.keys[j])) {
+                into.keys.push_back(weak.keys[j]);
+                into.values.push_back(weak.values[j]);
+                if (weak.keys[j] == "assetPaths" || weak.keys[j] == "templateAssetPath")
+                  asset_layer[name] = e.layer->Identifier();
+              }
+            }
+          }
+        }
+      }
+      if (names.empty()) continue;
+      // Order: clipSets first, then the rest by name.
+      std::vector<std::string> order;
+      for (const auto& s : impl.ComposeStrings(*n.stack, q, "clipSets")) {
+        if (sets.count(s.item) && std::find(order.begin(), order.end(), s.item) == order.end()) order.push_back(s.item);
+      }
+      const bool listed = !order.empty();
+      std::sort(names.begin(), names.end());
+      for (const auto& s : names) {
+        if (!listed && std::find(order.begin(), order.end(), s) == order.end()) order.push_back(s);
+      }
+      for (const auto& name : order) {
+        seen.insert(name);
+        const Dictionary& d = sets[name];
+        ClipSet c;
+        c.name = name;
+        c.node = ni;
+        c.layer_index = anchor[name];
+        c.offset = n.offset.Compose(n.stack->layers[c.layer_index].offset);
+        const Value* pp = DictGet(d, "primPath");
+        if (!pp || pp->strings.empty()) continue;
+        c.prim_path = pp->strings[0] + n.path.substr(q.size());
+        std::vector<std::string> assets;
+        if (const Value* ap = DictGet(d, "assetPaths")) {
+          assets = ap->strings;
+          c.active = Pairs2(DictGet(d, "active"));
+          c.times = Pairs2(DictGet(d, "times"));
+        } else {
+          ExpandTemplate(d, &assets, &c);
+        }
+        if (assets.empty() || c.active.empty()) continue;
+        for (const auto& a : assets) c.clips.push_back(impl.cache->Open(a, asset_layer[name], nullptr));
+        out.push_back(std::move(c));
+      }
+    }
+  }
+  return out;
+}
+
+namespace {
+
+// One source of attribute values in strength order: a layer opinion or a clip set.
+struct ValueSource {
+  const Layer* layer = nullptr;  // layer opinion
+  std::string path;
+  LayerOffset offset;
+  const ClipSet* clips = nullptr;  // or a clip set
+};
+
+}  // namespace
+
+// Sources for an attribute when clips may apply; empty \p sets means no clips.
+static std::vector<ValueSource> ClipAwareSources(const PrimIndex& idx, const std::string& prop,
+                                                 const std::vector<ClipSet>& sets) {
+  std::vector<ValueSource> out;
+  std::set<std::pair<const LayerStack*, std::string>> sites;
+  for (int ni : idx.strength_order) {
+    const auto& n = idx.nodes[static_cast<std::size_t>(ni)];
+    if (n.inert) continue;
+    const bool first = sites.insert({n.stack, n.path}).second;
+    for (std::size_t li = 0; li < n.stack->layers.size(); ++li) {
+      const auto& e = n.stack->layers[li];
+      if (first && e.layer->FindSpec(n.path + prop))
+        out.push_back({e.layer.get(), n.path + prop, n.offset.Compose(e.offset), nullptr});
+      for (const auto& c : sets) {
+        if (c.node == ni && c.layer_index == li) out.push_back({nullptr, std::string(), c.offset, &c});
+      }
+    }
+  }
+  return out;
+}
+
+static bool ClipHasAttr(const ClipSet& c, const std::string& attr) {
+  for (const auto& l : c.clips) {
+    if (l && ClipSamples(*l, attr)) return true;
+  }
+  return false;
+}
+
+static std::vector<double> ClipTimeSamples(const ClipSet& c, const std::string& attr) {
+  std::vector<double> out;
+  const auto& m = c.times;
+  for (std::size_t j = 0; j < m.size(); ++j) {
+    out.push_back(c.offset.Apply(m[j].first));
+    if (j > 0 && j + 1 < m.size() && m[j + 1].first == m[j].first && m[j - 1].first < m[j].first)
+      out.push_back(c.offset.Apply(m[j].first) - kClipJumpEpsilon);
+  }
+  for (const auto& a : c.active) out.push_back(c.offset.Apply(a.first));
+  for (std::size_t a = 0; a < c.active.size(); ++a) {
+    const double lo = a == 0 ? -1e300 : c.active[a].first;
+    const double hi = a + 1 < c.active.size() ? c.active[a + 1].first : 1e300;
+    const std::size_t ci = static_cast<std::size_t>(c.active[a].second);
+    if (ci >= c.clips.size() || !c.clips[ci]) continue;
+    const auto* ts = ClipSamples(*c.clips[ci], attr);
+    if (!ts) continue;
+    for (double x : ts->times) {
+      if (m.empty()) {
+        if (x >= lo && x < hi) out.push_back(c.offset.Apply(x));
+        continue;
+      }
+      for (std::size_t j = 0; j + 1 < m.size(); ++j) {
+        const auto& p = m[j];
+        const auto& q = m[j + 1];
+        if (q.first == p.first) continue;
+        const double cmin = std::min(p.second, q.second), cmax = std::max(p.second, q.second);
+        if (x < cmin || x > cmax) continue;
+        const double t = p.second == q.second ? p.first : p.first + (x - p.second) * (q.first - p.first) / (q.second - p.second);
+        if (t >= lo && t < hi) out.push_back(c.offset.Apply(t));
+      }
+    }
+  }
+  std::sort(out.begin(), out.end());
+  out.erase(std::unique(out.begin(), out.end()), out.end());
+  return out;
+}
+// Clip value at an exact stage time: active clip, time mapping, the clip's own samples.
+static bool ClipValueDirect(const ClipSet& c, const std::string& attr, double stage_time, Value* out) {
+  const double t = c.offset.Invert(stage_time);
+  const int i = ActiveClip(c, t);
+  if (i < 0 || static_cast<std::size_t>(i) >= c.clips.size() || !c.clips[static_cast<std::size_t>(i)]) return false;
+  const auto* ts = ClipSamples(*c.clips[static_cast<std::size_t>(i)], attr);
+  if (!ts) return false;
+  return SampleAt(*ts, MapClipTime(c, t), out);
+}
+
+// 1: value found, 0: blocked (stop), -1: set does not apply. Between the clip set's time
+// samples (in stage time) values are interpolated from the values at those samples, the way
+// OpenUSD does.
+static int ClipValue(const ClipSet& c, const std::string& attr, double stage_time, Value* out) {
+  if (!ClipHasAttr(c, attr)) return -1;
+  const std::vector<double> samples = ClipTimeSamples(c, attr);
+  if (samples.empty()) return ClipValueDirect(c, attr, stage_time, out) ? 1 : 0;
+  if (stage_time <= samples.front()) return ClipValueDirect(c, attr, samples.front(), out) ? 1 : 0;
+  if (stage_time >= samples.back()) return ClipValueDirect(c, attr, samples.back(), out) ? 1 : 0;
+  const auto it = std::upper_bound(samples.begin(), samples.end(), stage_time);
+  const double hi = *it, lo = *(it - 1);
+  Value a, b;
+  if (!ClipValueDirect(c, attr, lo, &a)) return 0;
+  if (lo == stage_time || !Interpolatable(a.type) || !ClipValueDirect(c, attr, hi, &b) || b.type != a.type) {
+    *out = a;
+    return 1;
+  }
+  *out = Lerp(a, b, (stage_time - lo) / (hi - lo));
+  return 1;
+}
+
+
+// Clip sets for an attribute path; false when none apply.
+bool ComposedStage::Impl::ClipsFor(const ComposedStage& stage, const std::string& attr_path,
+                                   std::vector<ClipSet>* sets, const PrimIndex** idx, std::string* prop) {
+  Impl& impl = *this;
+  const std::size_t slash = attr_path.rfind('/');
+  const std::size_t dot = attr_path.find('.', slash == std::string::npos ? 0 : slash);
+  if (dot == std::string::npos) return false;
+  const std::string prim_path = attr_path.substr(0, dot);
+  *prop = attr_path.substr(dot);
+  const ComposedPrim* prim = stage.GetPrim(prim_path);
+  *idx = prim ? &prim->index : &stage.IndexFor(prim_path);
+  *sets = impl.ClipSetsFor(**idx);
+  return !sets->empty();
+}
+
 bool ComposedStage::ResolveAtTime(const std::string& attr_path, double time, Value* out) const {
+  std::vector<ClipSet> sets;
+  const PrimIndex* idx = nullptr;
+  std::string prop;
+  if (impl_->ClipsFor(*this, attr_path, &sets, &idx, &prop)) {
+    const std::string& suffix = prop;
+    for (const auto& src : ClipAwareSources(*idx, prop, sets)) {
+      if (src.clips) {
+        const int r = ClipValue(*src.clips, src.clips->prim_path + suffix, time, out);
+        if (r >= 0) return r == 1;
+        continue;
+      }
+      const Value* ts = src.layer->FindField(src.path, "timeSamples");
+      if (ts && ts->time_samples && !ts->time_samples->times.empty())
+        return SampleAt(*ts->time_samples, src.offset.Invert(time), out);
+      const Value* v = src.layer->FindField(src.path, "default");
+      if (v) {
+        if (v->type == ValueType::ValueBlock) return false;
+        *out = *v;
+        return true;
+      }
+    }
+    return false;
+  }
   for (const auto& op : OpinionsFor(attr_path)) {
     const Value* ts = op.layer->FindField(op.path, "timeSamples");
     if (ts && ts->time_samples && !ts->time_samples->times.empty()) {
@@ -1654,6 +2005,27 @@ bool ComposedStage::ResolveAtTime(const std::string& attr_path, double time, Val
 }
 
 std::vector<double> ComposedStage::ResolveTimeSamples(const std::string& attr_path) const {
+  std::vector<ClipSet> sets;
+  const PrimIndex* idx = nullptr;
+  std::string prop;
+  if (impl_->ClipsFor(*this, attr_path, &sets, &idx, &prop)) {
+    const std::string& suffix = prop;
+    for (const auto& src : ClipAwareSources(*idx, prop, sets)) {
+      if (src.clips) {
+        const std::string attr = src.clips->prim_path + suffix;
+        if (ClipHasAttr(*src.clips, attr)) return ClipTimeSamples(*src.clips, attr);
+        continue;
+      }
+      const Value* ts = src.layer->FindField(src.path, "timeSamples");
+      if (ts && ts->time_samples && !ts->time_samples->times.empty()) {
+        std::vector<double> out;
+        for (double t : ts->time_samples->times) out.push_back(src.offset.Apply(t));
+        return out;
+      }
+      if (src.layer->FindField(src.path, "default")) return {};
+    }
+    return {};
+  }
   for (const auto& op : OpinionsFor(attr_path)) {
     const Value* ts = op.layer->FindField(op.path, "timeSamples");
     if (ts && ts->time_samples && !ts->time_samples->times.empty()) {

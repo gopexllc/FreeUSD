@@ -112,6 +112,9 @@ def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
     _, out = run([sys.executable, "scripts/collection_openusd_conformance.py", dump, "--seeds", "100",
                   "--oracle-python", oracle], timeout=7200)
     rows.append(("Collections, seeds 0-99", last_match(r"^collections: (.*)$", out) or "did not finish"))
+    _, out = run([sys.executable, "scripts/clips_openusd_conformance.py", dump, "--seeds", "100",
+                  "--oracle-python", oracle], timeout=7200)
+    rows.append(("Value clips, seeds 0-99", last_match(r"^clips: (.*)$", out) or "did not finish"))
 
     _, out = run([oracle, "-I", "scripts/schema_openusd_conformance.py", dump])
     rows.append(("Schema registry vs OpenUSD", last_match(r"^schemas: (.*)$", out) or "did not finish"))

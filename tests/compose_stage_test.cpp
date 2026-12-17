@@ -224,6 +224,23 @@ void TestCollections() {
   Check(!PathExpression::Parse("//{nosuch}", &bad, &err), "expressions: unknown predicates are errors");
 }
 
+void TestValueClips() {
+  auto s = Open("clips_root.usda");
+  if (!s) return;
+  Check(Near(At(*s, "/W.a", -5), 10) && Near(At(*s, "/W.a", 2.5), 12.5) && Near(At(*s, "/W.a", 9.9), 19.9),
+        "clips: first clip through the times mapping");
+  Check(Near(At(*s, "/W.a", 10), 100) && Near(At(*s, "/W.a", 15), 150) && Near(At(*s, "/W.a", 30), 200),
+        "clips: jump to the second clip, held after the last time");
+  Check(std::isnan(At(*s, "/W.b", 2.5)) && Near(At(*s, "/W.b", 15), 7),
+        "clips: a clip without samples blocks weaker opinions");
+  Check(Near(At(*s, "/W.s", 3), 50), "clips: stronger layers win over clips");
+  Check(Near(At(*s, "/W.w", 3), 9), "clips: attributes no clip has fall through");
+  Check(Near(At(*s, "/W/Kid.k", 2.5), 3.5) && std::isnan(At(*s, "/W/Kid.k", 12)), "clips: descendants of the clip prim");
+  const auto ts = s->ResolveTimeSamples("/W.a");
+  Check(ts.size() == 4 && Near(ts[0], 0) && ts[1] < 10 && Near(ts[1], 10) && Near(ts[2], 10) && Near(ts[3], 20),
+        "clips: time samples include the left side of a jump");
+}
+
 }  // namespace
 
 int main() {
@@ -234,6 +251,7 @@ int main() {
   TestCycles();
   TestInstancing();
   TestCollections();
+  TestValueClips();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

@@ -59,8 +59,8 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | Composition | List-op composition for every list-valued field | implemented in `freeusd::compose` |
 | Composition | Relocates per spec, including ancestral arcs | partial |
 | Composition | Instancing (instanceable prims, prototypes) | implemented in `freeusd::compose`: 56 of 60 random instancing scenes match OpenUSD; instance proxies resolve through prototypes |
-| Composition | Value clips | missing |
-| Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | partial: all but clips and splines in `freeusd::compose` |
+| Composition | Value clips | implemented in `freeusd::compose` (see [value-clips.md](value-clips.md)): 200 of 200 random scenes match OpenUSD; manifests and interpolateMissingClipValues not yet |
+| Value resolution | Defaults, time samples, layer offsets, interpolation rules, clips, fallbacks | partial: all but splines in `freeusd::compose` |
 | Stage | Load / unload payloads, population masks, edit targets that write | partial |
 | Stage | Collections and path expressions | implemented in `freeusd::compose` (see [collections.md](collections.md)): 191 of 200 random scenes match OpenUSD, all prim membership matches |
 | Spec 1.1 | Animation splines, variable expressions | planned |
