@@ -3941,6 +3941,11 @@ extern "C" {
         stage: *const FreeusdComposedStage,
         purposes_utf8: *const c_char,
     ) -> *mut c_char;
+    fn freeusd_composed_stage_skinned_json_utf8(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        time: f64,
+    ) -> *mut c_char;
     fn freeusd_composed_stage_skinned_points_json_utf8(
         stage: *const FreeusdComposedStage,
         prim_path_utf8: *const c_char,
@@ -4186,6 +4191,12 @@ impl ComposedStage {
 
     /// Skinned points of a prim at a time (blend shapes, then skinning, in the prim's space) as
     /// JSON "[[x,y,z],...]"; None when the prim is not skinned.
+    /// Points, normals, extent and (rigid skinning) transform of a skinned prim as JSON.
+    pub fn skinned_json(&self, prim_path: &str, time: f64) -> Option<String> {
+        let p = CString::new(prim_path).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_skinned_json_utf8(self.ptr, p.as_ptr(), time) })
+    }
+
     pub fn skinned_points_json(&self, prim_path: &str, time: f64) -> Option<String> {
         let p = CString::new(prim_path).ok()?;
         take_c_string(unsafe { freeusd_composed_stage_skinned_points_json_utf8(self.ptr, p.as_ptr(), time) })
@@ -4574,6 +4585,8 @@ mod tests {
         let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
         assert!(stage.skinned_points_json("/R/D", 2.0).unwrap().starts_with("[[0,0,1],[0.91421356"));
         assert!(stage.skinned_points_json("/R/Skel", 0.0).is_none());
+        assert!(stage.skinned_json("/R/G/C", 2.0).unwrap().contains("\"transform\":["));
+        assert!(stage.skinned_json("/R/Skel", 0.0).is_none());
         assert!(stage.skel_json("0,2").unwrap().contains("\"/R/Skel\""));
     }
 

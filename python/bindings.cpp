@@ -558,6 +558,43 @@ PYBIND11_MODULE(_native, m) {
             py::arg("prim_path"), py::arg("time") = 0.0,
             "Points after blend shapes and skinning, in the prim's own space; None if not skinned.")
         .def(
+            "skinned_normals",
+            [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
+              std::vector<std::array<double, 3>> v;
+              if (!fc::ComputeSkinnedNormals(s, path, time, &v)) return py::none();
+              py::list out;
+              for (const auto& p : v) out.append(py::make_tuple(p[0], p[1], p[2]));
+              return std::move(out);
+            },
+            py::arg("prim_path"), py::arg("time") = 0.0,
+            "Skinned normals in the prim's own space (unit length); None if not skinned or no normals.")
+        .def(
+            "skinned_extent",
+            [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
+              std::array<double, 3> lo, hi;
+              if (!fc::ComputeSkinnedExtent(s, path, time, &lo, &hi)) return py::none();
+              return py::make_tuple(py::make_tuple(lo[0], lo[1], lo[2]), py::make_tuple(hi[0], hi[1], hi[2]));
+            },
+            py::arg("prim_path"), py::arg("time") = 0.0, "((min), (max)) of the skinned points; None if not skinned.")
+        .def(
+            "skinned_transform",
+            [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
+              freeusd::gf::Matrix4d m;
+              if (!fc::ComputeSkinnedTransform(s, path, time, &m)) return py::none();
+              return py::cast(std::vector<double>(m.m.begin(), m.m.end()));
+            },
+            py::arg("prim_path"), py::arg("time") = 0.0,
+            "Skinned local-to-world (16 numbers) of a rigidly skinned prim; None otherwise.")
+        .def("is_skinning_target", [](const fc::ComposedStage& s, const std::string& path) { return fc::IsSkinningTarget(s, path); },
+             py::arg("prim_path"))
+        .def(
+            "skinned_json",
+            [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
+              const std::string j = fc::SkinnedPrimToJson(s, path, time);
+              return j.empty() ? py::object(py::none()) : py::object(py::str(j));
+            },
+            py::arg("prim_path"), py::arg("time") = 0.0)
+        .def(
             "skeleton_pose",
             [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
               fc::SkeletonPose pose;

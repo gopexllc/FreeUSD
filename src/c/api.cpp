@@ -5552,6 +5552,26 @@ char* freeusd_composed_stage_skinned_points_json_utf8(const FreeusdComposedStage
   }
 }
 
+char* freeusd_composed_stage_skinned_json_utf8(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                               double time) {
+  if (!stage || !stage->inner || !prim_path_utf8) {
+    set_error("freeusd_composed_stage_skinned_json_utf8: null argument");
+    return nullptr;
+  }
+  try {
+    const std::string out = freeusd::compose::SkinnedPrimToJson(*stage->inner, prim_path_utf8, time);
+    if (out.empty()) {
+      set_error(std::string(prim_path_utf8) + " is not skinned");
+      return nullptr;
+    }
+    clear_error();
+    return dup_cstr(out);
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
 char* freeusd_composed_stage_skel_json_utf8(const FreeusdComposedStage* stage, const char* times_utf8) {
   if (!stage || !stage->inner) {
     set_error("freeusd_composed_stage_skel_json_utf8: null stage");

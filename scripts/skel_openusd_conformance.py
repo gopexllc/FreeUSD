@@ -27,11 +27,24 @@ TIMES = [0, 1, 2]
 
 ORACLE = '''
 import json, sys
-from pxr import Usd, UsdSkel, UsdGeom, Gf
+from pxr import Usd, UsdSkel, UsdGeom, Gf, Vt
 stage = Usd.Stage.Open(sys.argv[1])
 times = json.loads(sys.argv[2])
 out = {"skeletons": {}, "prims": {}}
 targets = []
+rigid = []
+rigid_normals = []
+no_normals = set()
+def vecs(v):
+    return [list(x) for x in v]
+def extent(prim, pts, t):
+    if prim.IsA(UsdGeom.Points):
+        w = UsdGeom.Points(prim).GetWidthsAttr().Get(t)
+        if w is not None and len(w) == len(pts):
+            e = UsdGeom.Points.ComputeExtent(pts, w)
+            return vecs(e)
+    e = UsdGeom.PointBased.ComputeExtent(pts)
+    return vecs(e)
 for p in stage.Traverse():
     if p.IsA(UsdSkel.Root):
         cache = UsdSkel.Cache()
@@ -46,16 +59,32 @@ for p in stage.Traverse():
                     rec[str(t)] = [[m[i][j] for i in range(4) for j in range(4)] for m in xs]
             out["skeletons"][str(b.GetSkeleton().GetPrim().GetPath())] = rec
             aq = sq.GetAnimQuery()
+            def scaled(t):
+                for m in sq.ComputeSkinningTransforms(t):
+                    r = m.ExtractRotationMatrix()
+                    if not Gf.IsClose(r * r.GetTranspose(), Gf.Matrix3d(1), 1e-6):
+                        return True
+                return False
+            any_scaled = any(scaled(t) for t in times)
             for q in b.GetSkinningTargets():
                 prim = q.GetPrim()
-                if not (prim.IsA(UsdGeom.PointBased) and q.HasJointInfluences()):
+                if not q.HasJointInfluences():
                     continue
+                if any_scaled and q.GetSkinningMethod() == 'dualQuaternion' and not q.IsRigidlyDeformed():
+                    # Dual quaternion normals with scaled joints: FreeUSD is close to OpenUSD but
+                    # not exact (see docs/skel-evaluation.md); points are still compared.
+                    no_normals.add(str(prim.GetPath()))
                 if not q.IsRigidlyDeformed():
-                    targets.append(prim.GetPath())
+                    if prim.IsA(UsdGeom.PointBased):
+                        targets.append(prim.GetPath())
+                    continue
+                rigid.append(prim.GetPath())
+                if not prim.IsA(UsdGeom.PointBased):
+                    out["prims"][str(prim.GetPath())] = {}
                     continue
                 # The bake keeps a rigidly deformed prim's points and changes its transform
                 # instead; compute the deformed points the way the bake does for other prims.
-                rec = {}
+                rec = {"points": {}, "normals": {}, "extent": {}}
                 for t in times:
                     pts = UsdGeom.PointBased(prim).GetPointsAttr().Get(t)
                     if q.HasBlendShapes() and aq:
@@ -64,15 +93,39 @@ for p in stage.Traverse():
                         sw, bi, si = bsq.ComputeSubShapeWeights(w)
                         bsq.ComputeDeformedPoints(sw, bi, si, bsq.ComputeBlendShapePointIndices(),
                                                   bsq.ComputeSubShapePointOffsets(), pts)
-                    q.ComputeSkinnedPoints(sq.ComputeSkinningTransforms(t), pts, t)
+                    xforms = sq.ComputeSkinningTransforms(t)
+                    q.ComputeSkinnedPoints(xforms, pts, t)
                     xc = UsdGeom.XformCache(t)
                     m = xc.GetLocalToWorldTransform(b.GetSkeleton().GetPrim()) * xc.GetLocalToWorldTransform(prim).GetInverse()
-                    rec[str(t)] = [list(m.Transform(Gf.Vec3d(p))) for p in pts]
+                    local = Vt.Vec3fArray([Gf.Vec3f(m.Transform(Gf.Vec3d(x))) for x in pts])
+                    rec["points"][str(t)] = [list(m.Transform(Gf.Vec3d(x))) for x in pts]
+                    rec["extent"][str(t)] = extent(prim, local, t)
+                    nattr = UsdGeom.PointBased(prim).GetNormalsAttr()
+                    n = nattr.Get(t) if nattr.HasAuthoredValue() else None
+                    if n is not None and len(n):
+                        # A rigid prim's normals follow its skinned transform (taken after the bake).
+                        rigid_normals.append((prim.GetPath(), t, xc.GetLocalToWorldTransform(prim), list(n)))
                 out["prims"][str(prim.GetPath())] = rec
         UsdSkel.BakeSkinning(root, Gf.Interval(min(times), max(times)))
 for path in targets:
-    pts = UsdGeom.PointBased(stage.GetPrimAtPath(path)).GetPointsAttr()
-    out["prims"][str(path)] = {str(t): [list(x) for x in pts.Get(t)] for t in times}
+    prim = stage.GetPrimAtPath(path)
+    pb = UsdGeom.PointBased(prim)
+    rec = {"points": {str(t): vecs(pb.GetPointsAttr().Get(t)) for t in times}}
+    rec["extent"] = {str(t): vecs(pb.GetExtentAttr().Get(t)) for t in times}
+    if pb.GetNormalsAttr().HasAuthoredValue() and str(path) not in no_normals:
+        rec["normals"] = {str(t): vecs(pb.GetNormalsAttr().Get(t)) for t in times}
+    out["prims"][str(path)] = rec
+for path in rigid:
+    rec = out["prims"][str(path)]
+    prim = stage.GetPrimAtPath(path)
+    rec["transform"] = {}
+    for t in times:
+        m = UsdGeom.XformCache(t).GetLocalToWorldTransform(prim)
+        rec["transform"][str(t)] = [m[i][j] for i in range(4) for j in range(4)]
+for path, t, before, n in rigid_normals:
+    after = UsdGeom.XformCache(t).GetLocalToWorldTransform(stage.GetPrimAtPath(path))
+    inv_t = (after * before.GetInverse()).GetInverse().GetTranspose()
+    out["prims"][str(path)]["normals"][str(t)] = [list(inv_t.TransformDir(Gf.Vec3d(x)).GetNormalized()) for x in n]
 print(json.dumps(out))
 '''
 
@@ -168,35 +221,35 @@ class Gen:
         samples = ', '.join(f'{t}: [{", ".join(repr(round(r.uniform(-0.5, 1.5), 3)) for _ in anim_shapes)}]' for t in (0, 2))
         L.append(f'            float[] blendShapeWeights.timeSamples = {{ {samples} }}')
         L += ['        }', '    }']
-        L += ['    def Xform "G" (', '        prepend apiSchemas = ["SkelBindingAPI"]', '    )', '    {']
+        # Binding properties only count where SkelBindingAPI is applied.
+        api = r.random() < 0.85
+        L += ['    def Xform "G" (', '        prepend apiSchemas = ["SkelBindingAPI"]' if api else '', '    )', '    {']
         if bind_at == 'group':
             L.append('        rel skel:skeleton = </R/Skel>')
         L += self.xform('        ')
+        # Joint influences (constant), the skinning method and geomBindTransform set on the
+        # group are inherited by the prims below it.
+        inherit = r.random() < 0.3
+        if inherit:
+            es = r.randrange(1, 3)
+            L += self.influences(len(joints), 1, es, True, '        ')
+        if r.random() < 0.2:
+            L.append('        uniform token primvars:skel:skinningMethod = "dualQuaternion"')
+        if r.random() < 0.2:
+            L.append(f'        matrix4d primvars:skel:geomBindTransform = {mat_str(trs(r))}')
         for k in range(r.randrange(1, 3)):
-            L += self.mesh(f'/R/G/M{k}', joints, shapes, bind_at == 'mesh', '        ')
+            L += self.mesh(f'/R/G/M{k}', joints, shapes, bind_at == 'mesh', '        ', inherit)
+        if r.random() < 0.4:
+            L += self.rigid('/R/G/C', 'Cube', joints, bind_at == 'mesh', '        ', inherit)
+        if r.random() < 0.3:
+            L += self.rigid('/R/G/P', 'Points', joints, bind_at == 'mesh', '        ', inherit)
         L += ['    }', '}']
         with open(os.path.join(d, 'root.usda'), 'w') as f:
             f.write('\n'.join(L) + '\n')
         return os.path.join(d, 'root.usda')
 
-    def mesh(self, path, joints, shapes, bind_here, ind):
+    def influences(self, nj, np_, es, constant, ind):
         r = self.r
-        np_ = r.randrange(3, 7)
-        L = [f'{ind}def Mesh "{path.rsplit("/", 1)[1]}" (', f'{ind}    prepend apiSchemas = ["SkelBindingAPI"]', f'{ind})', f'{ind}{{']
-        i2 = ind + '    '
-        if bind_here:
-            L.append(f'{i2}rel skel:skeleton = </R/Skel>')
-        L += self.xform(i2)
-        L.append(f'{i2}int[] faceVertexCounts = [{np_}]')
-        L.append(f'{i2}int[] faceVertexIndices = [{", ".join(str(i) for i in range(np_))}]')
-        L.append(f'{i2}point3f[] points = [{", ".join(vec([r.uniform(-2, 2) for _ in range(3)]) for _ in range(np_))}]')
-        mapping = None
-        if r.random() < 0.4:
-            mapping = r.sample(joints, r.randrange(1, len(joints) + 1))
-            L.append(f'{i2}uniform token[] skel:joints = [{", ".join(json.dumps(j) for j in mapping)}]')
-        nj = len(mapping) if mapping else len(joints)
-        es = r.randrange(1, 4)
-        constant = r.random() < 0.15
         count = es if constant else es * np_
         idx = [r.randrange(nj) for _ in range(count)]
         w = [round(r.uniform(0, 1), 3) for _ in range(count)]
@@ -206,9 +259,56 @@ class Gen:
                 for k in range(es):
                     w[p * es + k] = w[p * es + k] / s
         interp = 'constant' if constant else 'vertex'
-        meta = f' (\n{i2}    elementSize = {es}\n{i2}    interpolation = "{interp}"\n{i2})'
-        L.append(f'{i2}int[] primvars:skel:jointIndices = [{", ".join(map(str, idx))}]{meta}')
-        L.append(f'{i2}float[] primvars:skel:jointWeights = [{", ".join(repr(x) for x in w)}]{meta}')
+        meta = f' (\n{ind}    elementSize = {es}\n{ind}    interpolation = "{interp}"\n{ind})'
+        return [f'{ind}int[] primvars:skel:jointIndices = [{", ".join(map(str, idx))}]{meta}',
+                f'{ind}float[] primvars:skel:jointWeights = [{", ".join(repr(x) for x in w)}]{meta}']
+
+    def rigid(self, path, typ, joints, bind_here, ind, inherit):
+        r = self.r
+        api = '' if r.random() < 0.2 else f'{ind}    prepend apiSchemas = ["SkelBindingAPI"]'
+        L = [f'{ind}def {typ} "{path.rsplit("/", 1)[1]}" (', api, f'{ind})', f'{ind}{{']
+        i2 = ind + '    '
+        if bind_here:
+            L.append(f'{i2}rel skel:skeleton = </R/Skel>')
+        L += self.xform(i2)
+        if typ == 'Points':
+            n = r.randrange(1, 5)
+            L.append(f'{i2}point3f[] points = [{", ".join(vec([r.uniform(-2, 2) for _ in range(3)]) for _ in range(n))}]')
+            L.append(f'{i2}float[] widths = [{", ".join(repr(round(r.uniform(0.1, 1), 3)) for _ in range(n))}] (interpolation = "vertex")')
+        if not inherit or r.random() < 0.5:
+            L += self.influences(len(joints), 1, r.randrange(1, 3), True, i2)
+        if r.random() < 0.3:
+            L.append(f'{i2}uniform token primvars:skel:skinningMethod = "dualQuaternion"')
+        L.append(f'{ind}}}')
+        return L
+
+    def mesh(self, path, joints, shapes, bind_here, ind, inherit=False):
+        r = self.r
+        np_ = r.randrange(3, 7)
+        L = [f'{ind}def Mesh "{path.rsplit("/", 1)[1]}" (', f'{ind}    prepend apiSchemas = ["SkelBindingAPI"]', f'{ind})', f'{ind}{{']
+        i2 = ind + '    '
+        if bind_here:
+            L.append(f'{i2}rel skel:skeleton = </R/Skel>')
+        L += self.xform(i2)
+        fvi = list(range(np_))
+        r.shuffle(fvi)
+        L.append(f'{i2}int[] faceVertexCounts = [{np_}]')
+        L.append(f'{i2}int[] faceVertexIndices = [{", ".join(str(i) for i in fvi)}]')
+        L.append(f'{i2}point3f[] points = [{", ".join(vec([r.uniform(-2, 2) for _ in range(3)]) for _ in range(np_))}]')
+        mapping = None
+        if r.random() < 0.4 and not inherit:
+            mapping = r.sample(joints, r.randrange(1, len(joints) + 1))
+            L.append(f'{i2}uniform token[] skel:joints = [{", ".join(json.dumps(j) for j in mapping)}]')
+        nj = len(mapping) if mapping else len(joints)
+        constant = r.random() < 0.15
+        if not inherit or r.random() < 0.5:
+            L += self.influences(nj, np_, r.randrange(1, 4), constant, i2)
+        else:
+            constant = True
+        if r.random() < 0.6:
+            interp = r.choice(['vertex', 'faceVarying'] + (['uniform'] if constant else []))
+            nn = 1 if interp == 'uniform' else np_
+            L.append(f'{i2}normal3f[] normals = [{", ".join(vec([r.uniform(-1, 1) for _ in range(3)]) for _ in range(nn))}] (interpolation = "{interp}")')
         if r.random() < 0.3:
             L.append(f'{i2}uniform token primvars:skel:skinningMethod = "dualQuaternion"')
         if r.random() < 0.4:
@@ -252,18 +352,30 @@ def run_seed(seed, tool, oracle):
         return False, d, ['freeusd failed: ' + m.stderr[-300:]]
     data = json.loads(m.stdout)
     sk = {s['path']: s['skel'] for s in data['skeletons']}
-    pr = {p['path']: p['points'] for p in data['prims']}
+    pr = {p['path']: p for p in data['prims']}
     diffs = []
     for path, per_t in theirs['skeletons'].items():
         for t, mats in per_t.items():
             mine = sk.get(path, {}).get(t)
             if mine is None or len(mine) != len(mats) or not all(close(a, b) for a, b in zip(mine, mats)):
                 diffs.append(f'{path} t={t} skel transforms differ: freeusd={mine and [[round(x, 3) for x in q] for q in mine][:2]} openusd={[[round(x, 3) for x in q] for q in mats][:2]}')
-    for path, per_t in theirs['prims'].items():
-        for t, pts in per_t.items():
-            mine = pr.get(path, {}).get(t)
-            if mine is None or len(mine) != len(pts) or not all(close(a, b) for a, b in zip(mine, pts)):
-                diffs.append(f'{path} t={t} points: freeusd={mine and [[round(x, 3) for x in q] for q in mine][:3]} openusd={[[round(x, 3) for x in q] for q in pts][:3]}')
+    for path, rec in theirs['prims'].items():
+        mine_rec = pr.get(path)
+        if mine_rec is None:
+            diffs.append(f'{path}: missing in freeusd')
+            continue
+        for key in ('points', 'normals', 'extent'):
+            for t, pts in rec.get(key, {}).items():
+                mine = mine_rec.get(key, {}).get(t)
+                if mine is None or len(mine) != len(pts) or not all(close(a, b) for a, b in zip(mine, pts)):
+                    diffs.append(f'{path} t={t} {key}: freeusd={mine and [[round(x, 3) for x in q] for q in mine][:3]} openusd={[[round(x, 3) for x in q] for q in pts][:3]}')
+        for t, m in rec.get('transform', {}).items():
+            mine = mine_rec.get('transform', {}).get(t)
+            if mine is None or not close(mine, m):
+                diffs.append(f'{path} t={t} transform: freeusd={mine and [round(x, 3) for x in mine]} openusd={[round(x, 3) for x in m]}')
+    for path in pr:
+        if path not in theirs['prims'] and any(pr[path].get(k) for k in ('points', 'transform')):
+            diffs.append(f'{path}: skinned in freeusd only')
     return not diffs, d, diffs
 
 

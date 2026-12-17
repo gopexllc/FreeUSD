@@ -1359,6 +1359,16 @@ FREEUSD_C_API char* freeusd_composed_stage_skinned_points_json_utf8(const Freeus
                                                                     const char* prim_path_utf8, double time);
 
 /**
+ * Everything skinned about a prim at @p time as JSON, with the keys that apply: "points" and
+ * "normals" (prim space), "extent" ([[min],[max]]) and, for rigid (constant influence) skinning
+ * of any boundable prim, "transform" (16 numbers, the skinned local-to-world). Joint influences
+ * may be inherited from an ancestor. NULL when the prim is not skinned. Free with
+ * @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_skinned_json_utf8(const FreeusdComposedStage* stage,
+                                                             const char* prim_path_utf8, double time);
+
+/**
  * Skeleton-space joint transforms of every Skeleton and skinned points of every skinned prim at
  * the comma-separated @p times_utf8 ("0,1,2"), as JSON. Free with @ref freeusd_string_free.
  */
