@@ -6,6 +6,7 @@
 // was also checked against a local OpenUSD build used as a black box (see
 // scripts/compose_openusd_conformance.py --fixtures); no OpenUSD output is stored.
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -14,6 +15,7 @@
 #include "freeusd/usdc/spline.hpp"
 #include "freeusd/usdc/usdaImport.hpp"
 #include "freeusd/compose/collection.hpp"
+#include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/stage.hpp"
 #include "freeusd/compose/variableExpression.hpp"
 
@@ -328,6 +330,38 @@ void TestLoadRules() {
   Check(EffectiveLoadRule(o, "/C/K0/K1/X") == LoadRule::None, "below an Only rule is None");
 }
 
+bool Near3(const std::array<double, 3>& a, double x, double y, double z) {
+  return std::fabs(a[0] - x) < 1e-6 && std::fabs(a[1] - y) < 1e-6 && std::fabs(a[2] - z) < 1e-6;
+}
+
+void TestGeom() {
+  namespace fc = freeusd::compose;
+  // Expected values checked against OpenUSD v26.11 (scripts/geom_openusd_conformance.py).
+  auto stage = Open("geom.usda");
+  if (!stage) return;
+  auto bound = [&](const char* path, double t) { return fc::ComputeWorldBound(*stage, path, t).Aligned(); };
+  auto b = bound("/W/C", 0);
+  Check(Near3(b.min, -1, 0, 1) && Near3(b.max, 3, 4, 5), "geom: cube bound");
+  b = bound("/W/P", 0);
+  Check(Near3(b.min, 0.75, 1.75, 2.75) && Near3(b.max, 3, 4, 5), "geom: points widths");
+  Check(bound("/W/G", 0).IsEmpty(), "geom: guide purpose not counted");
+  b = bound("/W", 0);
+  Check(Near3(b.min, -2.168111677074493, -1, -11.00021360022947) && Near3(b.max, 4.168111677074493, 7, 6.346065214951231),
+        "geom: union skips invisible, resets the stack");
+  b = bound("/W/X", 5);
+  Check(Near3(b.min, -1.4748737341529161, -0.47487373415291656, 2.5) && Near3(b.max, 3.4748737341529163, 4.474873734152917, 3.5),
+        "geom: animated rotate, inverted scaleX");
+  const auto w = fc::ComputeLocalToWorldTransform(*stage, "/W/R/K", 0);
+  Check(std::fabs(w.m[12]) < 1e-9 && std::fabs(w.m[14] + 10) < 1e-9, "geom: resetXformStack");
+  bool resets = false;
+  auto ops = fc::OrderedXformOps(*stage, "/W/X", &resets);
+  Check(ops.size() == 2 && ops[0].type == "rotateZ" && ops[1].invert && !resets, "geom: ordered ops");
+  fc::OrderedXformOps(*stage, "/W/R", &resets);
+  Check(resets, "geom: resets flag");
+  Check(fc::ComputePurpose(*stage, "/W/G") == "guide" && fc::ComputeVisibility(*stage, "/W/I", 0) == "invisible",
+        "geom: purpose and visibility");
+}
+
 void TestSplines() {
   namespace u = freeusd::usdc;
   // Values checked against OpenUSD v26.11 (scripts/spline_openusd_conformance.py).
@@ -392,6 +426,7 @@ int main() {
   TestVariableExpressions();
   TestSplines();
   TestLoadRules();
+  TestGeom();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

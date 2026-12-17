@@ -73,7 +73,7 @@ All 15 libraries now have a complete data registry (every typed and API schema w
 
 | Package | Status today | Target |
 | --- | --- | --- |
-| `usdGeom` | partial (Xformable, Imageable, Boundable, Mesh) | Every concrete and API schema: Points, BasisCurves, NurbsCurves, NurbsPatch, primitives, PointInstancer, Camera, Subset, PrimvarsAPI, ModelAPI, MotionAPI, VisibilityAPI |
+| `usdGeom` | partial: on the composed stage, transforms (every xform op) and bounds (extents of every intrinsic shape and point based prim, purpose, visibility) match OpenUSD on 500 of 500 random scenes ([geom-bounds.md](geom-bounds.md)); legacy helpers for Mesh | Every concrete and API schema: Points, BasisCurves, NurbsCurves, NurbsPatch, primitives, PointInstancer, Camera, Subset, PrimvarsAPI, ModelAPI, MotionAPI, VisibilityAPI |
 | `usdShade` | partial (Material, Shader, PreviewSurface) | NodeGraph, connectable API, MaterialBindingAPI with collections and purposes, CoordSysAPI |
 | `usdLux` | partial (six light families) | All lights, LightAPI, ShadowAPI, ShapingAPI, LightFilter, LightListAPI, MeshLightAPI, VolumeLightAPI, PortalLight |
 | `usdSkel` | partial | BindingAPI full surface, AnimQuery-equivalent evaluation, inbetween blend shapes |

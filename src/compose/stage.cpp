@@ -1653,9 +1653,19 @@ Value Lerp(const Value& a, const Value& b, double u) {
     if (a.type == ValueType::Float || a.type == ValueType::Vec2f || a.type == ValueType::Vec3f || a.type == ValueType::Vec4f) {
       for (double& d : out.reals) d = static_cast<double>(static_cast<float>(d));
     }
+    if (a.type == ValueType::Half || a.type == ValueType::Vec2h || a.type == ValueType::Vec3h || a.type == ValueType::Vec4h) {
+      for (double& d : out.reals) d = freeusd::usdc::RoundToHalf(d);
+    }
     return out;
   }
-  // Spherical interpolation per quaternion (storage: i, j, k, real).
+  // Spherical interpolation per quaternion (storage: i, j, k, real). Like OpenUSD, every step
+  // is computed in the quaternion's own precision (half, float or double) and the result is not
+  // renormalized.
+  auto rnd = [&](double d) {
+    if (a.type == ValueType::Quath) return freeusd::usdc::RoundToHalf(d);
+    if (a.type == ValueType::Quatf) return static_cast<double>(static_cast<float>(d));
+    return d;
+  };
   for (std::size_t q = 0; q + 3 < a.reals.size(); q += 4) {
     double x[4], y[4];
     for (int k = 0; k < 4; ++k) {
@@ -1669,21 +1679,12 @@ Value Lerp(const Value& a, const Value& b, double u) {
     }
     double s0 = 1 - u, s1 = u;
     if (cosv < 0.9999) {
-      const double ang = std::acos(std::min(1.0, cosv));
-      const double sn = std::sin(ang);
-      s0 = std::sin((1 - u) * ang) / sn;
-      s1 = std::sin(u * ang) / sn;
+      const double ang = rnd(std::acos(std::min(1.0, cosv)));
+      const double sn = rnd(std::sin(ang));
+      s0 = rnd(rnd(std::sin((1 - u) * ang)) / sn);
+      s1 = rnd(rnd(std::sin(u * ang)) / sn);
     }
-    double r[4], len = 0;
-    for (int k = 0; k < 4; ++k) {
-      r[k] = s0 * x[k] + s1 * y[k];
-      len += r[k] * r[k];
-    }
-    len = std::sqrt(len);
-    for (int k = 0; k < 4; ++k) out.reals[q + static_cast<std::size_t>(k)] = len > 0 ? r[k] / len : r[k];
-  }
-  if (a.type == ValueType::Quatf) {
-    for (double& d : out.reals) d = static_cast<double>(static_cast<float>(d));
+    for (int k = 0; k < 4; ++k) out.reals[q + static_cast<std::size_t>(k)] = rnd(rnd(s0 * x[k]) + rnd(s1 * y[k]));
   }
   return out;
 }

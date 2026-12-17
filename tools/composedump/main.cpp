@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "freeusd/compose/collection.hpp"
+#include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/json.hpp"
 #include "freeusd/compose/stage.hpp"
 
@@ -31,13 +32,17 @@ int main(int argc, char** argv) {
   std::string collection, match, anchor = "/";
   bool props = false;
   std::string load_rules, mask;  // --load-rules "/A:all,/B:none", --mask "/A,/B"
-  bool load_state = false;       // --load-state: write "loaded" and "hasPayload" per prim
+  bool load_state = false;
+  std::string geom_time;                    // --geom <time>: transforms and bounds JSON
+  std::string purposes = "default";         // --purposes default,render       // --load-state: write "loaded" and "hasPayload" per prim
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--no-payloads") opt.load_payloads = false;
     else if (a == "--load-rules" && i + 1 < argc) load_rules = argv[++i];
     else if (a == "--mask" && i + 1 < argc) mask = argv[++i];
     else if (a == "--load-state") load_state = true;
+    else if (a == "--geom" && i + 1 < argc) geom_time = argv[++i];
+    else if (a == "--purposes" && i + 1 < argc) purposes = argv[++i];
     else if (a == "--schema") with_schema = true;
     else if (a == "--opinions" && i + 1 < argc) show = argv[++i];
     else if (a == "--collection" && i + 1 < argc) collection = argv[++i];
@@ -75,6 +80,14 @@ int main(int argc, char** argv) {
       return 1;
     }
     for (const auto& p : paths) std::printf("%s\n", p.c_str());
+    return 0;
+  }
+  if (!geom_time.empty()) {
+    std::vector<std::string> ps;
+    std::stringstream ss(purposes);
+    std::string t;
+    while (std::getline(ss, t, ',')) ps.push_back(t);
+    std::fputs(GeomToJson(*stage, std::stod(geom_time), ps).c_str(), stdout);
     return 0;
   }
   if (!show.empty()) {

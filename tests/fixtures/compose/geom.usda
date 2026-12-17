@@ -1,0 +1,73 @@
+#usda 1.0
+(
+    doc = "UsdGeom transforms and bounds (tests/compose_stage_test.cpp); values checked against OpenUSD."
+)
+
+def Xform "W"
+{
+    double3 xformOp:translate = (1, 2, 3)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+
+    def Cube "C"
+    {
+        double size = 4
+    }
+
+    def Sphere "S"
+    {
+        double radius = 2
+        float3 xformOp:rotateXYZ = (30, 45, 10)
+        uniform token[] xformOpOrder = ["xformOp:rotateXYZ"]
+    }
+
+    def Mesh "M"
+    {
+        point3f[] points = [(0, 0, 0), (1, 5, 0), (2, 0, -1)]
+    }
+
+    def Points "P"
+    {
+        point3f[] points = [(0, 0, 0), (1, 1, 1)]
+        float[] widths = [0.5, 2]
+    }
+
+    def Cube "G"
+    {
+        uniform token purpose = "guide"
+    }
+
+    def Cube "I"
+    {
+        token visibility = "invisible"
+        double3 xformOp:translate = (100, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "X"
+    {
+        float xformOp:rotateZ:spin.timeSamples = {
+            0: 0,
+            10: 90,
+        }
+        half xformOp:scaleX = 2
+        uniform token[] xformOpOrder = ["xformOp:rotateZ:spin", "!invert!xformOp:scaleX"]
+
+        def Cylinder "Cy"
+        {
+            double radius = 0.5
+            double height = 3
+            uniform token axis = "X"
+        }
+    }
+
+    def Xform "R"
+    {
+        double3 xformOp:translate = (0, 0, -10)
+        quath xformOp:orient = (0.7071, 0, 0.7071, 0)
+        uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate", "xformOp:orient"]
+
+        def Cone "K"
+        {
+        }
+    }
+}

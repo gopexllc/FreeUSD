@@ -11,6 +11,7 @@
 #include "freeusd/usdc/spline.hpp"
 #include "freeusd/ar/defaultResolver.hpp"
 #include "freeusd/ar/packageUtils.hpp"
+#include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/ar/resolvedPath.hpp"
 #include "freeusd/gf/bbox3d.hpp"
@@ -433,6 +434,40 @@ PYBIND11_MODULE(_native, m) {
             },
             py::arg("path"), py::arg("load_rules") = std::vector<std::pair<std::string, std::string>>(),
             py::arg("population_mask") = std::vector<std::string>())
+        .def(
+            "local_transform",
+            [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
+              if (!s.GetPrim(path)) return py::none();
+              freeusd::gf::Matrix4d m;
+              bool resets = false;
+              fc::ComputeLocalTransform(s, path, time, &m, &resets);
+              return py::make_tuple(std::vector<double>(m.m.begin(), m.m.end()), resets);
+            },
+            py::arg("path"), py::arg("time") = 0.0)
+        .def(
+            "local_to_world",
+            [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
+              if (!s.GetPrim(path)) return py::none();
+              const auto m = fc::ComputeLocalToWorldTransform(s, path, time);
+              return py::cast(std::vector<double>(m.m.begin(), m.m.end()));
+            },
+            py::arg("path"), py::arg("time") = 0.0)
+        .def(
+            "world_bound",
+            [](const fc::ComposedStage& s, const std::string& path, double time,
+               const std::vector<std::string>& purposes) -> py::object {
+              if (!s.GetPrim(path)) throw py::key_error(path);
+              const auto b = fc::ComputeWorldBound(s, path, time, purposes).Aligned();
+              if (b.IsEmpty()) return py::none();
+              return py::make_tuple(py::make_tuple(b.min[0], b.min[1], b.min[2]), py::make_tuple(b.max[0], b.max[1], b.max[2]));
+            },
+            py::arg("path"), py::arg("time") = 0.0, py::arg("purposes") = std::vector<std::string>{"default"})
+        .def(
+            "geom_json",
+            [](const fc::ComposedStage& s, double time, const std::vector<std::string>& purposes) {
+              return fc::GeomToJson(s, time, purposes);
+            },
+            py::arg("time") = 0.0, py::arg("purposes") = std::vector<std::string>{"default"})
         .def("is_loaded",
              [](const fc::ComposedStage& s, const std::string& path) -> py::object {
                const auto* p = s.GetPrim(path);

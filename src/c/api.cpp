@@ -18,6 +18,7 @@
 #include "freeusd/gf/vec3d.hpp"
 #include "freeusd/gf/vec3f.hpp"
 #include "freeusd/ar/packageUtils.hpp"
+#include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/variableExpression.hpp"
 #include "freeusd/io/usda.hpp"
 #include "freeusd/pcp/layerStack.hpp"
@@ -4936,6 +4937,72 @@ int freeusd_composed_stage_prim_load_state(const FreeusdComposedStage* stage, co
 }
 
 void freeusd_composed_stage_free(FreeusdComposedStage* stage) { delete stage; }
+
+namespace {
+std::vector<std::string> SplitPurposes(const char* text) {
+  std::vector<std::string> out;
+  std::string cur;
+  for (const char* c = text ? text : ""; ; ++c) {
+    if (*c == ',' || *c == 0) {
+      if (!cur.empty()) out.push_back(cur);
+      cur.clear();
+      if (*c == 0) break;
+    } else if (*c != ' ') {
+      cur += *c;
+    }
+  }
+  if (out.empty()) out.push_back("default");
+  return out;
+}
+}  // namespace
+
+int freeusd_composed_stage_local_transform(const FreeusdComposedStage* stage, const char* prim_path_utf8, double time,
+                                           double out_matrix[16], int* out_resets) {
+  if (!stage || !stage->inner || !prim_path_utf8 || !out_matrix || !stage->inner->GetPrim(prim_path_utf8)) return -1;
+  freeusd::gf::Matrix4d m;
+  bool resets = false;
+  freeusd::compose::ComputeLocalTransform(*stage->inner, prim_path_utf8, time, &m, &resets);
+  std::copy(m.m.begin(), m.m.end(), out_matrix);
+  if (out_resets) *out_resets = resets ? 1 : 0;
+  return 0;
+}
+
+int freeusd_composed_stage_local_to_world(const FreeusdComposedStage* stage, const char* prim_path_utf8, double time,
+                                          double out_matrix[16]) {
+  if (!stage || !stage->inner || !prim_path_utf8 || !out_matrix || !stage->inner->GetPrim(prim_path_utf8)) return -1;
+  const auto m = freeusd::compose::ComputeLocalToWorldTransform(*stage->inner, prim_path_utf8, time);
+  std::copy(m.m.begin(), m.m.end(), out_matrix);
+  return 0;
+}
+
+int freeusd_composed_stage_world_bound(const FreeusdComposedStage* stage, const char* prim_path_utf8, double time,
+                                       const char* purposes_utf8, double out_min[3], double out_max[3]) {
+  if (!stage || !stage->inner || !prim_path_utf8 || !out_min || !out_max || !stage->inner->GetPrim(prim_path_utf8)) {
+    return -1;
+  }
+  const auto b =
+      freeusd::compose::ComputeWorldBound(*stage->inner, prim_path_utf8, time, SplitPurposes(purposes_utf8)).Aligned();
+  if (b.IsEmpty()) return 0;
+  for (int k = 0; k < 3; ++k) {
+    out_min[k] = b.min[static_cast<std::size_t>(k)];
+    out_max[k] = b.max[static_cast<std::size_t>(k)];
+  }
+  return 1;
+}
+
+char* freeusd_composed_stage_geom_json_utf8(const FreeusdComposedStage* stage, double time, const char* purposes_utf8) {
+  if (!stage || !stage->inner) {
+    set_error("freeusd_composed_stage_geom_json_utf8: null stage");
+    return nullptr;
+  }
+  try {
+    clear_error();
+    return dup_cstr(freeusd::compose::GeomToJson(*stage->inner, time, SplitPurposes(purposes_utf8)));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
 
 char* freeusd_composed_stage_to_json_utf8(const FreeusdComposedStage* stage) {
   if (!stage || !stage->inner) {

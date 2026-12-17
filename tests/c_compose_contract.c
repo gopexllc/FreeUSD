@@ -232,6 +232,25 @@ int main(void) {
     }
   }
 
+  /* UsdGeom transforms and bounds (checked against OpenUSD). */
+  {
+    FreeusdComposedStage* gs = freeusd_composed_stage_open_utf8(FREEUSD_TEST_FIXTURES_DIR "/compose/geom.usda", 1);
+    double mn[3] = {0}, mx[3] = {0}, m[16] = {0};
+    int resets = 0;
+    int b = gs ? freeusd_composed_stage_world_bound(gs, "/W/C", 0.0, NULL, mn, mx) : -9;
+    int g = gs ? freeusd_composed_stage_world_bound(gs, "/W/G", 0.0, "default,render", mn + 0, mx + 0) : -9;
+    int w = gs ? freeusd_composed_stage_local_to_world(gs, "/W/R/K", 0.0, m) : -9;
+    int l = gs ? freeusd_composed_stage_local_transform(gs, "/W/R", 0.0, m + 0, &resets) : -9;
+    char* js = gs ? freeusd_composed_stage_geom_json_utf8(gs, 0.0, "default") : NULL;
+    if (b != 1 || g != 0 || w != 0 || l != 0 || resets != 1 || m[14] != -10.0 || !js || !strstr(js, "\"path\":\"/W/C\"") ||
+        (gs && freeusd_composed_stage_world_bound(gs, "/Nope", 0.0, NULL, mn, mx) != -1)) {
+      fprintf(stderr, "FAIL geom: %d %d %d %d %d %g\n", b, g, w, l, resets, m[14]);
+      g_fail = 1;
+    }
+    freeusd_string_free(js);
+    if (gs) freeusd_composed_stage_free(gs);
+  }
+
   /* Variable expressions. */
   {
     char* r = freeusd_evaluate_variable_expression_json_utf8("`\"${A}/f\"`", "{ string A = \"x\" }");
