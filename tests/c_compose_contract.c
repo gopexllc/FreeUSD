@@ -316,6 +316,20 @@ int main(void) {
     if (ms) freeusd_composed_stage_free(ms);
   }
 
+  {
+    FreeusdComposedStage* ks = freeusd_composed_stage_open_utf8(FREEUSD_TEST_FIXTURES_DIR "/compose/skel.usda", 1);
+    char* p = ks ? freeusd_composed_stage_skinned_points_json_utf8(ks, "/R/D", 2.0) : NULL;
+    char* none = ks ? freeusd_composed_stage_skinned_points_json_utf8(ks, "/R/Skel", 0.0) : NULL;
+    char* all = ks ? freeusd_composed_stage_skel_json_utf8(ks, "0,2") : NULL;
+    if (!p || strncmp(p, "[[0,0,1],[0.91421356", 20) != 0 || none || !all || !strstr(all, "\"/R/Skel\"")) {
+      fprintf(stderr, "FAIL skel: %s\n", p ? p : "(null)");
+      g_fail = 1;
+    }
+    freeusd_string_free(p);
+    freeusd_string_free(all);
+    if (ks) freeusd_composed_stage_free(ks);
+  }
+
   if (!g_fail) printf("c compose contract ok\n");
   return g_fail;
 }

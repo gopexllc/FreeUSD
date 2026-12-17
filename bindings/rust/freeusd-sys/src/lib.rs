@@ -3941,6 +3941,12 @@ extern "C" {
         stage: *const FreeusdComposedStage,
         purposes_utf8: *const c_char,
     ) -> *mut c_char;
+    fn freeusd_composed_stage_skinned_points_json_utf8(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        time: f64,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_skel_json_utf8(stage: *const FreeusdComposedStage, times_utf8: *const c_char) -> *mut c_char;
     fn freeusd_composed_stage_free(stage: *mut FreeusdComposedStage);
     fn freeusd_composed_stage_to_json_utf8(stage: *const FreeusdComposedStage) -> *mut c_char;
     fn freeusd_composed_stage_error_count(stage: *const FreeusdComposedStage) -> usize;
@@ -4176,6 +4182,19 @@ impl ComposedStage {
     pub fn material_bindings_json(&self, purposes: &str) -> Option<String> {
         let p = CString::new(purposes).ok()?;
         take_c_string(unsafe { freeusd_composed_stage_material_bindings_json_utf8(self.ptr, p.as_ptr()) })
+    }
+
+    /// Skinned points of a prim at a time (blend shapes, then skinning, in the prim's space) as
+    /// JSON "[[x,y,z],...]"; None when the prim is not skinned.
+    pub fn skinned_points_json(&self, prim_path: &str, time: f64) -> Option<String> {
+        let p = CString::new(prim_path).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_skinned_points_json_utf8(self.ptr, p.as_ptr(), time) })
+    }
+
+    /// Skeleton poses and skinned points at comma-separated times ("0,1,2"), as JSON.
+    pub fn skel_json(&self, times: &str) -> Option<String> {
+        let t = CString::new(times).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_skel_json_utf8(self.ptr, t.as_ptr()) })
     }
 
     /// Transforms, bounds, purpose and visibility of every prim as JSON.
@@ -4547,6 +4566,15 @@ mod tests {
         let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
         assert!(stage.to_json().unwrap().contains("\"/World/Box\""));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn skel() {
+        let root = fixture_path("compose/skel.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert!(stage.skinned_points_json("/R/D", 2.0).unwrap().starts_with("[[0,0,1],[0.91421356"));
+        assert!(stage.skinned_points_json("/R/Skel", 0.0).is_none());
+        assert!(stage.skel_json("0,2").unwrap().contains("\"/R/Skel\""));
     }
 
     #[test]

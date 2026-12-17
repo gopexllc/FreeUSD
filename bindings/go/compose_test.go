@@ -304,3 +304,21 @@ func TestMaterialBinding(t *testing.T) {
 		t.Fatal("missing prim accepted")
 	}
 }
+
+func TestSkel(t *testing.T) {
+	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "skel.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p, err := s.SkinnedPointsJSON("/R/D", 2)
+	if err != nil || !strings.HasPrefix(p, "[[0,0,1],[0.91421356") {
+		t.Fatalf("skinned: %q %v", p, err)
+	}
+	if _, err := s.SkinnedPointsJSON("/R/Skel", 0); err == nil {
+		t.Fatal("skeleton reported as skinned")
+	}
+	if js, err := s.SkelJSON("0,2"); err != nil || !strings.Contains(js, "\"/R/Skel\"") {
+		t.Fatal("skel json")
+	}
+}

@@ -2,6 +2,8 @@
 #include "freeusd/c/freeusd.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -20,6 +22,7 @@
 #include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/shade.hpp"
+#include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/variableExpression.hpp"
 #include "freeusd/io/usda.hpp"
 #include "freeusd/pcp/layerStack.hpp"
@@ -5516,6 +5519,59 @@ char* freeusd_composed_stage_material_bindings_json_utf8(const FreeusdComposedSt
     if (ps.empty()) ps.push_back("allPurpose");
     clear_error();
     return dup_cstr(freeusd::compose::MaterialBindingsToJson(*stage->inner, ps));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+char* freeusd_composed_stage_skinned_points_json_utf8(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                                      double time) {
+  if (!stage || !stage->inner || !prim_path_utf8) {
+    set_error("freeusd_composed_stage_skinned_points_json_utf8: null argument");
+    return nullptr;
+  }
+  try {
+    std::vector<std::array<double, 3>> pts;
+    std::string err;
+    if (!freeusd::compose::ComputeSkinnedPoints(*stage->inner, prim_path_utf8, time, &pts, &err)) {
+      set_error(err);
+      return nullptr;
+    }
+    std::string out = "[";
+    char buf[96];
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+      std::snprintf(buf, sizeof buf, "%s[%.17g,%.17g,%.17g]", i ? "," : "", pts[i][0], pts[i][1], pts[i][2]);
+      out += buf;
+    }
+    clear_error();
+    return dup_cstr(out + "]");
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+char* freeusd_composed_stage_skel_json_utf8(const FreeusdComposedStage* stage, const char* times_utf8) {
+  if (!stage || !stage->inner) {
+    set_error("freeusd_composed_stage_skel_json_utf8: null stage");
+    return nullptr;
+  }
+  try {
+    std::vector<double> times;
+    std::string cur;
+    for (const char* c = times_utf8 ? times_utf8 : "";; ++c) {
+      if (*c == ',' || *c == 0) {
+        if (!cur.empty()) times.push_back(std::stod(cur));
+        cur.clear();
+        if (*c == 0) break;
+      } else if (*c != ' ') {
+        cur += *c;
+      }
+    }
+    if (times.empty()) times.push_back(0);
+    clear_error();
+    return dup_cstr(freeusd::compose::SkelToJson(*stage->inner, times));
   } catch (const std::exception& e) {
     set_error(e.what());
     return nullptr;

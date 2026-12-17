@@ -751,6 +751,17 @@ final class ComposedStage {
         return takeOwnedCString(freeusd_composed_stage_material_bindings_json_utf8(handle, purposes.toStringz));
     }
 
+    /// Skinned points of a prim at a time as JSON "[[x,y,z],...]"; null when not skinned.
+    string skinnedPointsJson(string primPath, double time) {
+        auto p = freeusd_composed_stage_skinned_points_json_utf8(handle, primPath.toStringz, time);
+        return p is null ? null : takeOwnedCString(p);
+    }
+
+    /// Skeleton poses and skinned points at comma-separated times ("0,1,2"), as JSON.
+    string skelJson(string times) {
+        return takeOwnedCString(freeusd_composed_stage_skel_json_utf8(handle, times.toStringz));
+    }
+
     /// Load state of a prim: bit 1 loaded, bit 2 has a payload; -1 if not on the stage.
     int loadState(string primPath) {
         return freeusd_composed_stage_prim_load_state(handle, primPath.toStringz);
@@ -1073,5 +1084,14 @@ unittest {
     assert(stage.boundMaterial("/Looks", "", m, b) == 0);
     assert(stage.boundMaterial("/Nope", "", m, b) == -1);
     assert(stage.materialBindingsJson().length > 0);
+}
+
+unittest {
+    import std.algorithm.searching : canFind, startsWith;
+
+    auto stage = ComposedStage.open("../../tests/fixtures/compose/skel.usda");
+    assert(stage.skinnedPointsJson("/R/D", 2).startsWith("[[0,0,1],[0.91421356"));
+    assert(stage.skinnedPointsJson("/R/Skel", 0) is null);
+    assert(stage.skelJson("0,2").canFind(`"/R/Skel"`));
 }
 

@@ -18,6 +18,7 @@
 #include "freeusd/compose/edit.hpp"
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/shade.hpp"
+#include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/stage.hpp"
 #include "freeusd/compose/variableExpression.hpp"
 
@@ -465,6 +466,25 @@ void TestMaterialBinding() {
   Check(bound("/Looks", "") == "none", "shade: no binding");
 }
 
+void TestSkel() {
+  namespace fc = freeusd::compose;
+  // Expected values checked against OpenUSD v26.11 (scripts/skel_openusd_conformance.py).
+  auto stage = Open("skel.usda");
+  if (!stage) return;
+  std::vector<std::array<double, 3>> p;
+  auto near = [](const std::array<double, 3>& a, double x, double y, double z) {
+    return std::fabs(a[0] - x) < 1e-5 && std::fabs(a[1] - y) < 1e-5 && std::fabs(a[2] - z) < 1e-5;
+  };
+  Check(fc::ComputeSkinnedPoints(*stage, "/R/M", 1, &p) && p.size() == 3 && near(p[1], 0.8535533547, 1.6035534143, -6),
+        "skel: linear blend skinning, rotation interpolated, in the mesh's space");
+  Check(fc::ComputeSkinnedPoints(*stage, "/R/D", 2, &p) && near(p[0], 0, 0, 1) && near(p[1], 0.9142135624, 2.2071067812, 0),
+        "skel: dual quaternion skinning after a sparse blend shape");
+  fc::SkeletonPose pose;
+  Check(fc::ComputeSkeletonPose(*stage, "/R/Skel", 2, &pose) && pose.skel.size() == 2 && std::fabs(pose.skel[1].m[13] - 2) < 1e-9,
+        "skel: joint transforms in skeleton space");
+  Check(!fc::ComputeSkinnedPoints(*stage, "/R/Skel", 0, &p), "skel: a skeleton is not skinned");
+}
+
 int main() {
   TestArcs();
   TestRelocate();
@@ -480,6 +500,7 @@ int main() {
   TestGeom();
   TestAuthoring();
   TestMaterialBinding();
+  TestSkel();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

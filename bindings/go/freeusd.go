@@ -2566,6 +2566,29 @@ func (s *ComposedStage) MaterialBindingsJSON(purposes string) (string, error) {
 	return out, nil
 }
 
+// SkinnedPointsJSON returns a skinned prim's points at a time after blend shapes and
+// skinning, in the prim's own space, as JSON ("[[x,y,z],...]").
+func (s *ComposedStage) SkinnedPointsJSON(primPath string, time float64) (string, error) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	out, ok := takeCString(C.freeusd_composed_stage_skinned_points_json_utf8(s.p, cp, C.double(time)))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
+// SkelJSON returns skeleton poses and skinned points at the comma-separated times as JSON.
+func (s *ComposedStage) SkelJSON(times string) (string, error) {
+	ct := C.CString(times)
+	defer C.free(unsafe.Pointer(ct))
+	out, ok := takeCString(C.freeusd_composed_stage_skel_json_utf8(s.p, ct))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
 // GeomJSON returns transforms, bounds, purpose and visibility of every prim as JSON.
 func (s *ComposedStage) GeomJSON(time float64, purposes string) (string, error) {
 	cu := C.CString(purposes)
