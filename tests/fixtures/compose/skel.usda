@@ -1,0 +1,68 @@
+#usda 1.0
+# UsdSkel evaluation (docs/skel-evaluation.md). Written for this project; expected results
+# were checked against OpenUSD as a black box (scripts/skel_openusd_conformance.py).
+(
+    startTimeCode = 0
+    endTimeCode = 2
+)
+def SkelRoot "R" (prepend apiSchemas = ["SkelBindingAPI"])
+{
+    rel skel:skeleton = </R/Skel>
+    double3 xformOp:translate = (1, 0, 0)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    def Skeleton "Skel" (prepend apiSchemas = ["SkelBindingAPI"])
+    {
+        uniform token[] joints = ["a", "a/b"]
+        uniform matrix4d[] bindTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1)), ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,1,0,1))]
+        uniform matrix4d[] restTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1)), ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,1,0,1))]
+        rel skel:animationSource = </R/Skel/Anim>
+        def SkelAnimation "Anim"
+        {
+            uniform token[] joints = ["a/b"]
+            float3[] translations.timeSamples = { 0: [(0, 1, 0)], 2: [(0, 2, 0)] }
+            quatf[] rotations.timeSamples = { 0: [(1, 0, 0, 0)], 2: [(0.7071068, 0, 0, 0.7071068)] }
+            half3[] scales = [(1, 1, 1)]
+            uniform token[] blendShapes = ["up"]
+            float[] blendShapeWeights.timeSamples = { 0: [0], 2: [1] }
+        }
+    }
+    def Mesh "M" (prepend apiSchemas = ["SkelBindingAPI"])
+    {
+        double3 xformOp:translate = (0, 0, 3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 1, 0), (0, 2, 0)]
+        int[] primvars:skel:jointIndices = [0, 1, 1, 0, 1, 1] (
+ interpolation = "vertex"
+ elementSize = 2
+ )
+        float[] primvars:skel:jointWeights = [1, 0, 0.5, 0.5, 0, 1] (
+ interpolation = "vertex"
+ elementSize = 2
+ )
+        matrix4d primvars:skel:geomBindTransform = ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,-3,1))
+    }
+    def Mesh "D" (prepend apiSchemas = ["SkelBindingAPI"])
+    {
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 1, 0), (0, 2, 0)]
+        int[] primvars:skel:jointIndices = [0, 1, 1, 0, 1, 1] (
+            interpolation = "vertex"
+            elementSize = 2
+        )
+        float[] primvars:skel:jointWeights = [1, 0, 0.5, 0.5, 0, 1] (
+            interpolation = "vertex"
+            elementSize = 2
+        )
+        uniform token primvars:skel:skinningMethod = "dualQuaternion"
+        uniform token[] skel:blendShapes = ["up"]
+        rel skel:blendShapeTargets = </R/D/up>
+        def BlendShape "up"
+        {
+            uniform vector3f[] offsets = [(0, 0, 1)]
+            uniform int[] pointIndices = [0]
+        }
+    }
+}

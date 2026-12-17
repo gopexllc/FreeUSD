@@ -1345,6 +1345,25 @@ FREEUSD_C_API int freeusd_composed_stage_bound_material_utf8(const FreeusdCompos
 FREEUSD_C_API char* freeusd_composed_stage_material_bindings_json_utf8(const FreeusdComposedStage* stage,
                                                                        const char* purposes_utf8);
 
+/*
+ * UsdSkel evaluation (see docs/skel-evaluation.md): skeleton poses, blend shapes, linear blend
+ * and dual quaternion skinning.
+ */
+
+/**
+ * Skinned points of a point-based prim at @p time, in the prim's own space, as JSON
+ * ("[[x,y,z],...]"). NULL (see @ref freeusd_last_error_message) when the prim is not skinned.
+ * Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_skinned_points_json_utf8(const FreeusdComposedStage* stage,
+                                                                    const char* prim_path_utf8, double time);
+
+/**
+ * Skeleton-space joint transforms of every Skeleton and skinned points of every skinned prim at
+ * the comma-separated @p times_utf8 ("0,1,2"), as JSON. Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_skel_json_utf8(const FreeusdComposedStage* stage, const char* times_utf8);
+
 /**
  * JSON snapshot of the composed stage (see include/freeusd/compose/json.hpp). Every binding
  * returns this text unchanged, which makes it the cross-language contract. Free with

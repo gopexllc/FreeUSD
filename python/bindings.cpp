@@ -13,6 +13,7 @@
 #include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/shade.hpp"
+#include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/ar/resolvedPath.hpp"
 #include "freeusd/gf/bbox3d.hpp"
@@ -544,6 +545,39 @@ PYBIND11_MODULE(_native, m) {
             },
             py::arg("prim_path"), py::arg("purpose") = "allPurpose",
             "(material path or None, winning binding relationship), or None when no binding applies.")
+        .def(
+            "skinned_points",
+            [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
+              std::vector<std::array<double, 3>> pts;
+              std::string err;
+              if (!fc::ComputeSkinnedPoints(s, path, time, &pts, &err)) return py::none();
+              py::list out;
+              for (const auto& p : pts) out.append(py::make_tuple(p[0], p[1], p[2]));
+              return std::move(out);
+            },
+            py::arg("prim_path"), py::arg("time") = 0.0,
+            "Points after blend shapes and skinning, in the prim's own space; None if not skinned.")
+        .def(
+            "skeleton_pose",
+            [](const fc::ComposedStage& s, const std::string& path, double time) -> py::object {
+              fc::SkeletonPose pose;
+              std::string err;
+              if (!fc::ComputeSkeletonPose(s, path, time, &pose, &err)) return py::none();
+              auto mats = [](const std::vector<freeusd::gf::Matrix4d>& v) {
+                py::list l;
+                for (const auto& m : v) l.append(std::vector<double>(m.m.begin(), m.m.end()));
+                return l;
+              };
+              py::dict d;
+              d["joints"] = pose.joints;
+              d["local"] = mats(pose.local);
+              d["skel"] = mats(pose.skel);
+              d["skinning"] = mats(pose.skinning);
+              return std::move(d);
+            },
+            py::arg("skeleton_path"), py::arg("time") = 0.0)
+        .def("skel_json", [](const fc::ComposedStage& s, const std::vector<double>& times) { return fc::SkelToJson(s, times); },
+             py::arg("times"))
         .def(
             "material_bindings_json",
             [](const fc::ComposedStage& s, const std::vector<std::string>& purposes) {

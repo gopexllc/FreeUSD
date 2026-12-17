@@ -127,6 +127,9 @@ def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
     _, out = run([sys.executable, "scripts/load_openusd_conformance.py", dump, "--seeds", "100",
                   "--oracle-python", oracle], timeout=7200)
     rows.append(("Payload load rules and population masks", last_match(r"^load rules: (.*)$", out) or "did not finish"))
+    _, out = run([sys.executable, "scripts/skel_openusd_conformance.py", dump, "--seeds", "200",
+                  "--oracle-python", oracle], timeout=7200)
+    rows.append(("UsdSkel skinning and blend shapes", last_match(r"^skel: (.*)$", out) or "did not finish"))
     _, out = run([sys.executable, "scripts/shade_openusd_conformance.py", dump, "--seeds", "200",
                   "--oracle-python", oracle], timeout=7200)
     rows.append(("UsdShade material binding resolution", last_match(r"^shade: (.*)$", out) or "did not finish"))
