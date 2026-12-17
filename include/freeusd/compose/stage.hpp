@@ -20,6 +20,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "freeusd/compose/variableExpression.hpp"
 #include "freeusd/export.hpp"
 #include "freeusd/usdc/reader.hpp"
 
@@ -87,6 +88,10 @@ struct LayerStack {
     LayerOffset offset;
   };
   std::string root_identifier;
+  /// Identity of the stack: the root layer plus the expression variables it was opened with.
+  std::string key;
+  /// Composed expressionVariables: the root layer's, overridden by the referencing stack's.
+  ExprVariables expression_variables;
   std::vector<Entry> layers;
   /// Relocates authored in the stack: source -> target and target -> source.
   std::map<std::string, std::string> relocates;
@@ -203,6 +208,11 @@ class FREEUSD_API ComposedStage {
 
   /// Attribute value at the default time.
   bool ResolveDefault(const std::string& attr_path, Value* out) const;
+
+  /// Evaluate variable expressions in an asset-valued \p value resolved for \p attr_path,
+  /// using the expression variables of the layer stack that authored the attribute's value.
+  /// Expressions that fail evaluate to "". Non-asset values are left unchanged.
+  void EvaluateAssetPaths(const std::string& attr_path, Value* value) const;
 
   /// Attribute value at a stage time (time samples, then defaults, strongest first).
   bool ResolveAtTime(const std::string& attr_path, double time, Value* out) const;

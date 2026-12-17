@@ -26,6 +26,7 @@ int main(int argc, char** argv) {
   std::vector<double> times = {-5, 0, 0.5, 1, 2.5, 7, 10, 13, 24, 100};
   const char* root = nullptr;
   bool with_schema = false;
+  bool assets = false;  // --assets: evaluate variable expressions in asset values
   std::string show;  // --opinions <path>: print the prim index and opinions instead
   std::string collection, match, anchor = "/";
   bool props = false;
@@ -38,6 +39,7 @@ int main(int argc, char** argv) {
     else if (a == "--match" && i + 1 < argc) match = argv[++i];
     else if (a == "--anchor" && i + 1 < argc) anchor = argv[++i];
     else if (a == "--props") props = true;
+    else if (a == "--assets") assets = true;
     else if (a == "--times" && i + 1 < argc) {
       times.clear();
       std::stringstream ss(argv[++i]);
@@ -83,6 +85,8 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
-  std::fputs(ToJson(*stage, JsonOptions{times, with_schema}).c_str(), stdout);
+  JsonOptions jo{times, with_schema};
+  jo.evaluate_assets = assets;
+  std::fputs(ToJson(*stage, jo).c_str(), stdout);
   return 0;
 }

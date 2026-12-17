@@ -2540,6 +2540,23 @@ func (s *ComposedStage) ValueAtTimeJSON(attrPath string, time float64) (string, 
 	return takeCString(C.freeusd_composed_stage_value_at_time_json_utf8(s.p, cs, C.double(time)))
 }
 
+// EvaluatedValueAtTimeJSON is ValueAtTimeJSON with variable expressions in asset values evaluated.
+func (s *ComposedStage) EvaluatedValueAtTimeJSON(attrPath string, time float64) (string, bool) {
+	cs := C.CString(attrPath)
+	defer C.free(unsafe.Pointer(cs))
+	return takeCString(C.freeusd_composed_stage_evaluated_value_at_time_json_utf8(s.p, cs, C.double(time)))
+}
+
+// EvaluateVariableExpressionJSON evaluates a variable expression against variables given as a
+// USDA dictionary (may be empty). Returns {"value": ..., "errors": [...]}.
+func EvaluateVariableExpressionJSON(expression, variablesUSDA string) string {
+	ce := C.CString(expression)
+	defer C.free(unsafe.Pointer(ce))
+	cv := C.CString(variablesUSDA)
+	defer C.free(unsafe.Pointer(cv))
+	return takeString(C.freeusd_evaluate_variable_expression_json_utf8(ce, cv))
+}
+
 // SchemaJSON is JSON with the schema fields added per prim ("isA", "propertyNames",
 // "schemaValues"); same text as the C, Python, Rust and D bindings.
 func (s *ComposedStage) SchemaJSON() (string, error) {

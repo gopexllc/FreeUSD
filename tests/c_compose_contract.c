@@ -192,6 +192,26 @@ int main(void) {
     freeusd_layer_free(layer);
   }
 
+  /* Variable expressions. */
+  {
+    char* r = freeusd_evaluate_variable_expression_json_utf8("`\"${A}/f\"`", "{ string A = \"x\" }");
+    if (!r || strcmp(r, "{\"value\":\"x/f\",\"errors\":[]}") != 0) {
+      fprintf(stderr, "FAIL expression: %s\n", r ? r : "(null)");
+      g_fail = 1;
+    }
+    freeusd_string_free(r);
+    FreeusdComposedStage* es = freeusd_composed_stage_open_utf8(FREEUSD_TEST_FIXTURES_DIR "/compose/expr_root.usda", 1);
+    char* m = es ? freeusd_composed_stage_evaluated_value_at_time_json_utf8(es, "/P.model", 0.0) : NULL;
+    char* c = es ? freeusd_composed_stage_value_at_time_json_utf8(es, "/P.c", 0.0) : NULL;
+    if (!m || strcmp(m, "\"chair_high.usdc\"") != 0 || !c || strcmp(c, "1") != 0) {
+      fprintf(stderr, "FAIL expr stage: %s %s\n", m ? m : "(null)", c ? c : "(null)");
+      g_fail = 1;
+    }
+    freeusd_string_free(m);
+    freeusd_string_free(c);
+    if (es) freeusd_composed_stage_free(es);
+  }
+
   if (!g_fail) printf("c compose contract ok\n");
   return g_fail;
 }

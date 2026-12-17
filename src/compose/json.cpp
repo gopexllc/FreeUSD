@@ -141,14 +141,16 @@ std::string ToJson(const ComposedStage& stage, const JsonOptions& options) {
       }
       out += (fa ? "" : ",") + Esc(name) + ":{";
       fa = false;
-      out += "\"default\":" + (stage.ResolveDefault(pp, &v) ? Json(v) : std::string("null"));
+      out += "\"default\":" + (stage.ResolveDefault(pp, &v) ? (options.evaluate_assets ? (stage.EvaluateAssetPaths(pp, &v), Json(v)) : Json(v)) : std::string("null"));
       std::string samples = "[";
       const auto ts = stage.ResolveTimeSamples(pp);
       for (std::size_t i = 0; i < ts.size(); ++i) samples += (i ? "," : "") + Num(ts[i]);
       out += ",\"samples\":" + samples + "]";
       out += ",\"at\":[";
       for (std::size_t i = 0; i < options.times.size(); ++i) {
-        out += (i ? "," : "") + (stage.ResolveAtTime(pp, options.times[i], &v) ? Json(v) : std::string("null"));
+        out += (i ? "," : "") + (stage.ResolveAtTime(pp, options.times[i], &v)
+                                     ? (options.evaluate_assets ? (stage.EvaluateAssetPaths(pp, &v), Json(v)) : Json(v))
+                                     : std::string("null"));
       }
       out += "]";
       out += ",\"connections\":" + List(stage.ResolveTargets(pp, "connectionPaths"));

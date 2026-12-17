@@ -745,6 +745,12 @@ final class ComposedStage {
         return p is null ? null : takeOwnedCString(p);
     }
 
+    /// Like valueAtTimeJson, with variable expressions in asset values evaluated.
+    string evaluatedValueAtTimeJson(string attrPath, double time) {
+        auto p = freeusd_composed_stage_evaluated_value_at_time_json_utf8(handle, attrPath.toStringz, time);
+        return p is null ? null : takeOwnedCString(p);
+    }
+
     /// Snapshot with the schema fields per prim (same text as every other binding).
     string toSchemaJson() {
         return takeOwnedCString(freeusd_composed_stage_to_json_ex_utf8(handle, FREEUSD_COMPOSE_JSON_SCHEMA));
@@ -797,6 +803,12 @@ string schemaRegistryJson() {
 /// Convert .usda/.usdc/.usdz input to .usda or .usdc output (chosen by extension).
 void convertLayerFile(string inPath, string outPath) {
     check(freeusd_layer_convert_file_utf8(inPath.toStringz, outPath.toStringz), "layer_convert_file");
+}
+
+/// Evaluate a variable expression against variables given as a USDA dictionary (may be empty).
+/// Returns JSON {"value": ..., "errors": [...]}.
+string evaluateVariableExpressionJson(string expression, string variablesUsda = "") {
+    return takeOwnedCString(freeusd_evaluate_variable_expression_json_utf8(expression.toStringz, variablesUsda.toStringz));
 }
 
 /// True for package-relative paths ("outer[inner]").
@@ -864,6 +876,11 @@ unittest {
     assert(splitPackageRelativePath("a.usdz[b.usdz[c.usda]]") == ["a.usdz", "b.usdz[c.usda]"]);
     assert(anchorAssetPath("../t.png", "/x/a.usdz[b.usdz[sub/c.usda]]") == "/x/a.usdz[b.usdz[t.png]]");
     assert(isPackageRelativePath("a.usdz[b]") && !isPackageRelativePath("a[b]c"));
+    assert(evaluateVariableExpressionJson("`\"${A}/f\"`", "{ string A = \"x\" }") == `{"value":"x/f","errors":[]}`);
+    auto ex = ComposedStage.open("../../tests/fixtures/compose/expr_root.usda");
+    assert(ex.evaluatedValueAtTimeJson("/P.model", 0.0) == `"chair_high.usdc"`);
+    assert(ex.valueAtTimeJson("/P.c", 0.0) == "1");
+    ex.close();
     assert(assetExists("../../tests/fixtures/parity_package.usdz[textures/albedo.png]"));
     assert(!assetExists("../../tests/fixtures/parity_package.usdz[nope.png]"));
 }

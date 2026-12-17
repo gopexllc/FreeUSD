@@ -17,6 +17,7 @@
 #include "freeusd/gf/vec3d.hpp"
 #include "freeusd/gf/vec3f.hpp"
 #include "freeusd/ar/packageUtils.hpp"
+#include "freeusd/compose/variableExpression.hpp"
 #include "freeusd/io/usda.hpp"
 #include "freeusd/pcp/layerStack.hpp"
 #include "freeusd/sdf/layer.hpp"
@@ -5205,6 +5206,32 @@ char* freeusd_ar_anchor_asset_path_utf8(const char* asset_path_utf8, const char*
 
 int freeusd_ar_asset_exists_utf8(const char* path_utf8) {
   return path_utf8 && freeusd::ar::AssetExists(path_utf8) ? 1 : 0;
+}
+
+char* freeusd_evaluate_variable_expression_json_utf8(const char* expression_utf8, const char* variables_usda_utf8) {
+  if (!expression_utf8) {
+    set_error("freeusd_evaluate_variable_expression_json_utf8: null expression");
+    return nullptr;
+  }
+  clear_error();
+  return dup_cstr(freeusd::compose::EvaluateVariableExpressionJson(expression_utf8,
+                                                                   variables_usda_utf8 ? variables_usda_utf8 : ""));
+}
+
+char* freeusd_composed_stage_evaluated_value_at_time_json_utf8(const FreeusdComposedStage* stage,
+                                                              const char* attr_path_utf8, double time) {
+  if (!stage || !stage->inner || !attr_path_utf8) {
+    set_error("freeusd_composed_stage_evaluated_value_at_time_json_utf8: null argument");
+    return nullptr;
+  }
+  freeusd::usdc::Value v;
+  if (!stage->inner->ResolveAtTime(attr_path_utf8, time, &v)) {
+    set_error("no value");
+    return nullptr;
+  }
+  stage->inner->EvaluateAssetPaths(attr_path_utf8, &v);
+  clear_error();
+  return dup_cstr(freeusd::compose::ValueToJson(v));
 }
 
 }  // extern "C"

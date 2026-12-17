@@ -1642,6 +1642,14 @@ impl Layer {
     }
 }
 
+/// Evaluate a variable expression against variables given as a USDA dictionary (may be empty).
+/// Returns JSON {"value": ..., "errors": [...]}.
+pub fn evaluate_variable_expression_json(expression: &str, variables_usda: &str) -> Option<String> {
+    let e = CString::new(expression).ok()?;
+    let v = CString::new(variables_usda).ok()?;
+    take_c_string(unsafe { freeusd_evaluate_variable_expression_json_utf8(e.as_ptr(), v.as_ptr()) })
+}
+
 /// True for package-relative paths ("outer[inner]").
 pub fn is_package_relative_path(path: &str) -> bool {
     match CString::new(path) {
@@ -3902,6 +3910,15 @@ extern "C" {
         attr_path_utf8: *const c_char,
         time: c_double,
     ) -> *mut c_char;
+    fn freeusd_composed_stage_evaluated_value_at_time_json_utf8(
+        stage: *const FreeusdComposedStage,
+        attr_path_utf8: *const c_char,
+        time: c_double,
+    ) -> *mut c_char;
+    fn freeusd_evaluate_variable_expression_json_utf8(
+        expression_utf8: *const c_char,
+        variables_usda_utf8: *const c_char,
+    ) -> *mut c_char;
     fn freeusd_layer_convert_file_utf8(
         in_path_utf8: *const c_char,
         out_path_utf8: *const c_char,
@@ -4069,6 +4086,14 @@ impl ComposedStage {
         let c = CString::new(attr_path).ok()?;
         take_c_string(unsafe {
             freeusd_composed_stage_value_at_time_json_utf8(self.ptr, c.as_ptr(), time)
+        })
+    }
+
+    /// Like `value_at_time_json`, with variable expressions in asset values evaluated.
+    pub fn evaluated_value_at_time_json(&self, attr_path: &str, time: f64) -> Option<String> {
+        let c = CString::new(attr_path).ok()?;
+        take_c_string(unsafe {
+            freeusd_composed_stage_evaluated_value_at_time_json_utf8(self.ptr, c.as_ptr(), time)
         })
     }
 }
@@ -4262,6 +4287,21 @@ mod tests {
         assert!(convert_layer_file(root.to_str().unwrap(), "x.txt").is_err());
         let _ = std::fs::remove_file(usdc);
         let _ = std::fs::remove_file(usda);
+    }
+
+    #[test]
+    fn variable_expressions() {
+        assert_eq!(
+            evaluate_variable_expression_json("`\"${A}/f\"`", "{ string A = \"x\" }").as_deref(),
+            Some(r#"{"value":"x/f","errors":[]}"#)
+        );
+        let root = fixture_path("compose/expr_root.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert_eq!(
+            stage.evaluated_value_at_time_json("/P.model", 0.0).as_deref(),
+            Some("\"chair_high.usdc\"")
+        );
+        assert_eq!(stage.value_at_time_json("/P.c", 0.0).as_deref(), Some("1"));
     }
 
     #[test]
