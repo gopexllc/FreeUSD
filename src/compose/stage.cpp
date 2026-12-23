@@ -876,7 +876,14 @@ struct ComposedStage::Impl {
         if (un.stack != bn.stack) {
           // Crossing into another layer stack: imply the arc there, beneath the implied
           // counterpart of the class node it hangs from when there is one.
-          const int dest = counterpart >= 0 ? counterpart : up;
+          int dest = counterpart >= 0 ? counterpart : up;
+          if (counterpart < 0) {
+            // The arc hangs below a class node that was itself implied (for example inside a
+            // variant of a propagated specialize): imply it beneath the matching node under
+            // that class node's counterpart, so it joins the class tree there.
+            const int under = MatchUnderCounterpart(*idx, b, x.parent);
+            if (under >= 0) dest = under;
+          }
           const PrimIndexNode& dn = idx->nodes[static_cast<std::size_t>(dest)];
           if (OnChain(*idx, dest, dn.stack, cls)) {
             // The implied class is the prim itself or its ancestor or descendant there: that
@@ -898,6 +905,35 @@ struct ComposedStage::Impl {
         b = up;
       }
     }
+  }
+
+  // The node beneath Counterpart(\p top) that matches the chain of nodes from \p top down to
+  // \p bottom (same arcs and paths), or -1.
+  static int MatchUnderCounterpart(const PrimIndex& idx, int top, int bottom) {
+    if (top == bottom) return -1;
+    int d = Counterpart(idx, top);
+    if (d < 0) return -1;
+    // A counterpart that moved to the root left an inert placeholder: use the moved copy.
+    while (idx.nodes[static_cast<std::size_t>(d)].propagated_copy >= 0) d = idx.nodes[static_cast<std::size_t>(d)].propagated_copy;
+    std::vector<int> chain;
+    for (int k = bottom; k != top; k = idx.nodes[static_cast<std::size_t>(k)].parent) {
+      if (k < 0) return -1;
+      chain.push_back(k);
+    }
+    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+      const auto& kn = idx.nodes[static_cast<std::size_t>(*it)];
+      int found = -1;
+      for (int c : idx.nodes[static_cast<std::size_t>(d)].children) {
+        const auto& cn = idx.nodes[static_cast<std::size_t>(c)];
+        if (cn.arc == kn.arc && cn.path == kn.path && !cn.culled) {
+          found = c;
+          break;
+        }
+      }
+      if (found < 0) return -1;
+      d = found;
+    }
+    return d;
   }
 
   static int FindChild(const PrimIndex& idx, int ni, const LayerStack* st, const std::string& path, ArcType arc) {
