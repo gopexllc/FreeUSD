@@ -89,11 +89,14 @@ Follows OpenUSD's observable behavior (the spec leaves instancing to the runtime
 - Hand-written fixtures in `tests/fixtures/compose`: 7 of 7 match OpenUSD
   (`tests/compose_stage_test.cpp` checks them without OpenUSD).
 - Random generated scenes (sublayers with offsets, every arc type, variants, cycles, nested
-  namespaces): 242 of 249 match OpenUSD on seeds 0 to 248.
+  namespaces): 292 of 299 match OpenUSD on seeds 0 to 299 (one more is rejected by OpenUSD).
+  The script runs OpenUSD in a child process with a 120 second limit per scene, so a scene that
+  never finishes (seed 5269 runs away in both libraries) is skipped instead of stalling the run.
 - Specializes are moved to the root of the prim index the way OpenUSD does it: a specialize
   found below the root leaves an inert placeholder and its subtree moves to a copy at the root;
   implied class arcs carry whole class trees (a class arc below an implied class node is implied
-  below that node); root specializes are ordered by the arc they stand for, implied (stronger
+  below that node, also when it hangs deeper, for example inside a variant of a class node,
+  where it is implied below the matching node of the class node's counterpart); root specializes are ordered by the arc they stand for, implied (stronger
   layer stack) copies first.
 - Known gaps behind the remaining 7: implied class arcs that are cycles for a prim but not for
   its namespace children, deeply nested implied arcs, and OpenUSD culling arcs whose whole

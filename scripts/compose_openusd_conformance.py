@@ -260,7 +260,20 @@ class Gen:
         return os.path.join(self.dir, 'root.usda')
 
 
+def oracle_dump_isolated(root, timeout=120):
+    """oracle_dump in a child process, so a scene that makes OpenUSD hang cannot stall the run.
+    Returns None on timeout; raises on any other OpenUSD failure."""
+    r = subprocess.run([sys.executable, '-I', os.path.abspath(__file__), '--oracle-dump', root],
+                       capture_output=True, text=True, timeout=timeout)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip()[-300:])
+    return json.loads(r.stdout)
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == '--oracle-dump':
+        print(json.dumps(oracle_dump(sys.argv[2])))
+        return
     dump = sys.argv[1] if len(sys.argv) > 1 else 'build/src/freeusd_composedump'
     seeds = 200
     keep = '--keep' in sys.argv
@@ -281,12 +294,14 @@ def main():
         print(f'fixtures: {len(roots) - bad}/{len(roots)} match OpenUSD')
         sys.exit(1 if bad else 0)
     out = tempfile.mkdtemp(prefix='freeusd_compose_')
-    failed = skipped = 0
+    failed = skipped = timed_out = 0
     for seed in range(first, first + seeds):
         d = os.path.join(out, str(seed)); os.makedirs(d)
         root = Gen(seed, d, '--instancing' in sys.argv).build()
         try:
-            theirs = oracle_dump(root)
+            theirs = oracle_dump_isolated(root)
+        except subprocess.TimeoutExpired:
+            timed_out += 1; print(f'seed {seed}: skipped, OpenUSD did not finish in 120 s ({d})'); continue
         except Exception as e:
             skipped += 1; continue
         try:
@@ -300,7 +315,9 @@ def main():
             failed += 1
             print(f'seed {seed}: {len(diffs)} differences ({d})')
             for x in diffs[:6]: print('   ', x[:300])
-    print(f'compose: {seeds - failed - skipped}/{seeds - skipped} seeds match OpenUSD ({skipped} skipped: OpenUSD rejected the scene)')
+    skipped += timed_out
+    print(f'compose: {seeds - failed - skipped}/{seeds - skipped} seeds match OpenUSD ({skipped} skipped: '
+          f'OpenUSD rejected the scene or, for {timed_out}, did not finish)')
     if keep: print('scenes kept in', out)
     sys.exit(1 if failed else 0)
 
