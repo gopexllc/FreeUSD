@@ -2554,6 +2554,70 @@ func (s *ComposedStage) BoundMaterial(primPath, purpose string) (material, bindi
 	return material, binding, r == 1, nil
 }
 
+// ValueProducingAttributesJSON returns the attributes that produce a shading input's or
+// output's value (through node graphs) as a JSON array of paths.
+func (s *ComposedStage) ValueProducingAttributesJSON(attrPath string, shaderOutputsOnly bool) (string, error) {
+	cp := C.CString(attrPath)
+	defer C.free(unsafe.Pointer(cp))
+	only := C.int(0)
+	if shaderOutputsOnly {
+		only = 1
+	}
+	out, ok := takeCString(C.freeusd_composed_stage_value_producing_attributes_json_utf8(s.p, cp, only))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
+// MaterialSource returns the shader and output name that drive a Material terminal ("surface",
+// "displacement", "volume") for a render context ("" for the universal one); ok is false when
+// there is none.
+func (s *ComposedStage) MaterialSource(materialPath, terminal, renderContext string) (shader, output string, ok bool, err error) {
+	cm := C.CString(materialPath)
+	defer C.free(unsafe.Pointer(cm))
+	ct := C.CString(terminal)
+	defer C.free(unsafe.Pointer(ct))
+	cc := C.CString(renderContext)
+	defer C.free(unsafe.Pointer(cc))
+	var cs, co *C.char
+	r := C.freeusd_composed_stage_material_source_utf8(s.p, cm, ct, cc, &cs, &co)
+	if r < 0 {
+		return "", "", false, lastError()
+	}
+	if r == 0 {
+		return "", "", false, nil
+	}
+	shader, _ = takeCString(cs)
+	output, _ = takeCString(co)
+	return shader, output, true, nil
+}
+
+// CoordSysBindingsJSON returns the coordinate system bindings that apply to a prim as JSON
+// [[name, binding, target], ...].
+func (s *ComposedStage) CoordSysBindingsJSON(primPath string) (string, error) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	out, ok := takeCString(C.freeusd_composed_stage_coord_sys_bindings_json_utf8(s.p, cp))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
+// ShadeNetworkJSON returns value-producing attributes, material sources for the comma-separated
+// render contexts (",ri,mtlx": an empty entry is the universal context) and coordinate system
+// bindings of the whole stage as JSON.
+func (s *ComposedStage) ShadeNetworkJSON(renderContexts string) (string, error) {
+	cc := C.CString(renderContexts)
+	defer C.free(unsafe.Pointer(cc))
+	out, ok := takeCString(C.freeusd_composed_stage_shade_network_json_utf8(s.p, cc))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
 // MaterialBindingsJSON returns the bound material and binding of every prim for each of the
 // comma-separated purposes as JSON.
 func (s *ComposedStage) MaterialBindingsJSON(purposes string) (string, error) {

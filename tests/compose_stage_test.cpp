@@ -466,6 +466,35 @@ void TestMaterialBinding() {
   Check(bound("/Looks", "") == "none", "shade: no binding");
 }
 
+void TestShadeNetwork() {
+  namespace fc = freeusd::compose;
+  // Expected values checked against OpenUSD v26.11 (scripts/shadenet_openusd_conformance.py).
+  auto stage = Open("shade_network.usda");
+  if (!stage) return;
+  using V = std::vector<std::string>;
+  Check(fc::ComputeValueProducingAttributes(*stage, "/Looks/Mat/NG/Surf.inputs:roughness") == V{"/Looks/Mat.inputs:rough"},
+        "shadenet: an input reads the material's interface input through the node graph");
+  Check(fc::ComputeValueProducingAttributes(*stage, "/Looks/Mat/NG/Surf.inputs:roughness", true).empty(),
+        "shadenet: an interface value is not a shader output");
+  Check(fc::ComputeValueProducingAttributes(*stage, "/Looks/Mat/NG/Surf.inputs:diffuseColor") == V{"/Looks/Mat/NG/Tex.outputs:rgb"},
+        "shadenet: a connection wins over the input's own value");
+  Check(fc::ComputeValueProducingAttributes(*stage, "/Looks/Mat/NG/Surf.inputs:metallic") == V{"/Looks/Mat/NG/Surf.inputs:metallic"},
+        "shadenet: an input whose upstream gives nothing keeps its own value");
+  fc::MaterialSource src;
+  Check(fc::ComputeMaterialSource(*stage, "/Looks/Mat", "surface", "", &src) && src.shader == "/Looks/Mat/NG/Surf" &&
+            src.output_name == "surface",
+        "shadenet: universal surface through a node graph output");
+  Check(fc::ComputeMaterialSource(*stage, "/Looks/Mat", "surface", "ri", &src) && src.shader == "/Looks/Mat/Ri",
+        "shadenet: render context output wins");
+  Check(fc::ComputeMaterialSource(*stage, "/Looks/Mat", "surface", "mtlx", &src) && src.shader == "/Looks/Mat/NG/Surf",
+        "shadenet: a context output that leads nowhere falls back to the universal one");
+  Check(!fc::ComputeMaterialSource(*stage, "/Looks/Mat", "volume", "", &src), "shadenet: no volume");
+  const auto cs = fc::ComputeCoordSysBindings(*stage, "/World/Child");
+  Check(cs.size() == 2 && cs[0].name == "uv:binding" && cs[0].target == "/Frames/Proj" &&
+            cs[1].binding == "/World.coordSys:proj:binding",
+        "shadenet: own coordinate system bindings first, then inherited; unapplied ones ignored");
+}
+
 void TestSkel() {
   namespace fc = freeusd::compose;
   // Expected values checked against OpenUSD v26.11 (scripts/skel_openusd_conformance.py).
@@ -516,6 +545,7 @@ int main() {
   TestAuthoring();
   TestMaterialBinding();
   TestSkel();
+  TestShadeNetwork();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

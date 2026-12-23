@@ -616,6 +616,35 @@ PYBIND11_MODULE(_native, m) {
         .def("skel_json", [](const fc::ComposedStage& s, const std::vector<double>& times) { return fc::SkelToJson(s, times); },
              py::arg("times"))
         .def(
+            "value_producing_attributes",
+            [](const fc::ComposedStage& s, const std::string& attr, bool outputs_only) {
+              return fc::ComputeValueProducingAttributes(s, attr, outputs_only);
+            },
+            py::arg("attr_path"), py::arg("shader_outputs_only") = false,
+            "Attributes producing a shading input's or output's value, through node graphs.")
+        .def(
+            "material_source",
+            [](const fc::ComposedStage& s, const std::string& material, const std::string& terminal,
+               const std::string& ctx) -> py::object {
+              fc::MaterialSource src;
+              if (!fc::ComputeMaterialSource(s, material, terminal, ctx, &src)) return py::none();
+              return py::make_tuple(src.shader, src.output_name);
+            },
+            py::arg("material_path"), py::arg("terminal") = "surface", py::arg("render_context") = "",
+            "(shader path, output name) driving a Material terminal, or None.")
+        .def(
+            "coord_sys_bindings",
+            [](const fc::ComposedStage& s, const std::string& prim) {
+              py::list out;
+              for (const auto& b : fc::ComputeCoordSysBindings(s, prim)) out.append(py::make_tuple(b.name, b.binding, b.target));
+              return out;
+            },
+            py::arg("prim_path"), "[(name, binding relationship, target)] that apply to a prim, own first.")
+        .def(
+            "shade_network_json",
+            [](const fc::ComposedStage& s, const std::vector<std::string>& ctxs) { return fc::ShadeNetworkToJson(s, ctxs); },
+            py::arg("render_contexts") = std::vector<std::string>{"", "ri", "mtlx"})
+        .def(
             "material_bindings_json",
             [](const fc::ComposedStage& s, const std::vector<std::string>& purposes) {
               return fc::MaterialBindingsToJson(s, purposes);

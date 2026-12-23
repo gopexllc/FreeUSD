@@ -5525,6 +5525,100 @@ char* freeusd_composed_stage_material_bindings_json_utf8(const FreeusdComposedSt
   }
 }
 
+namespace {
+std::string JsonStrings(const std::vector<std::string>& v) {
+  std::string s = "[";
+  for (std::size_t i = 0; i < v.size(); ++i) s += (i ? ",\"" : "\"") + v[i] + "\"";
+  return s + "]";
+}
+}  // namespace
+
+char* freeusd_composed_stage_value_producing_attributes_json_utf8(const FreeusdComposedStage* stage,
+                                                                  const char* attr_path_utf8, int shader_outputs_only) {
+  if (!stage || !stage->inner || !attr_path_utf8) {
+    set_error("freeusd_composed_stage_value_producing_attributes_json_utf8: null argument");
+    return nullptr;
+  }
+  try {
+    clear_error();
+    return dup_cstr(JsonStrings(
+        freeusd::compose::ComputeValueProducingAttributes(*stage->inner, attr_path_utf8, shader_outputs_only != 0)));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+int freeusd_composed_stage_material_source_utf8(const FreeusdComposedStage* stage, const char* material_path_utf8,
+                                                const char* terminal_utf8, const char* render_context_utf8,
+                                                char** out_shader_utf8, char** out_output_name_utf8) {
+  if (out_shader_utf8) *out_shader_utf8 = nullptr;
+  if (out_output_name_utf8) *out_output_name_utf8 = nullptr;
+  if (!stage || !stage->inner || !material_path_utf8 || !terminal_utf8) {
+    set_error("freeusd_composed_stage_material_source_utf8: null argument");
+    return -1;
+  }
+  try {
+    freeusd::compose::MaterialSource s;
+    clear_error();
+    if (!freeusd::compose::ComputeMaterialSource(*stage->inner, material_path_utf8, terminal_utf8,
+                                                 render_context_utf8 ? render_context_utf8 : "", &s)) {
+      return 0;
+    }
+    if (out_shader_utf8) *out_shader_utf8 = dup_cstr(s.shader);
+    if (out_output_name_utf8) *out_output_name_utf8 = dup_cstr(s.output_name);
+    return 1;
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return -1;
+  }
+}
+
+char* freeusd_composed_stage_coord_sys_bindings_json_utf8(const FreeusdComposedStage* stage, const char* prim_path_utf8) {
+  if (!stage || !stage->inner || !prim_path_utf8) {
+    set_error("freeusd_composed_stage_coord_sys_bindings_json_utf8: null argument");
+    return nullptr;
+  }
+  try {
+    std::string out = "[";
+    bool first = true;
+    for (const auto& b : freeusd::compose::ComputeCoordSysBindings(*stage->inner, prim_path_utf8)) {
+      out += (first ? "" : ",") + JsonStrings({b.name, b.binding, b.target});
+      first = false;
+    }
+    clear_error();
+    return dup_cstr(out + "]");
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+char* freeusd_composed_stage_shade_network_json_utf8(const FreeusdComposedStage* stage, const char* render_contexts_utf8) {
+  if (!stage || !stage->inner) {
+    set_error("freeusd_composed_stage_shade_network_json_utf8: null stage");
+    return nullptr;
+  }
+  try {
+    std::vector<std::string> ctxs;
+    std::string cur;
+    for (const char* c = render_contexts_utf8 ? render_contexts_utf8 : "";; ++c) {
+      if (*c == ',' || *c == 0) {
+        ctxs.push_back(cur);
+        cur.clear();
+        if (*c == 0) break;
+      } else if (*c != ' ') {
+        cur += *c;
+      }
+    }
+    clear_error();
+    return dup_cstr(freeusd::compose::ShadeNetworkToJson(*stage->inner, ctxs));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
 char* freeusd_composed_stage_skinned_points_json_utf8(const FreeusdComposedStage* stage, const char* prim_path_utf8,
                                                       double time) {
   if (!stage || !stage->inner || !prim_path_utf8) {

@@ -5,6 +5,7 @@
 #include "freeusd/compose/shade.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 #include "freeusd/compose/collection.hpp"
 
@@ -132,6 +133,180 @@ std::string MaterialBindingsToJson(const ComposedStage& stage, const std::vector
     out += "}}";
   }
   return out + "]}";
+}
+
+}  // namespace freeusd::compose
+
+// ---- Shading networks ----
+
+namespace freeusd::compose {
+namespace {
+
+bool StartsWith(const std::string& s, const char* p) { return s.compare(0, std::strlen(p), p) == 0; }
+
+std::string PrimOf(const std::string& prop) { return prop.substr(0, prop.rfind('.')); }
+std::string NameOf(const std::string& prop) { return prop.substr(prop.rfind('.') + 1); }
+
+bool IsContainer(const ComposedStage& stage, const std::string& prim) {
+  return stage.IsA(prim, "NodeGraph") || stage.IsA(prim, "Material");
+}
+
+bool IsConnectable(const ComposedStage& stage, const std::string& prim) {
+  return stage.GetPrim(prim) && (stage.IsA(prim, "Shader") || IsContainer(stage, prim));
+}
+
+bool IsShadingAttr(const std::string& name) { return StartsWith(name, "inputs:") || StartsWith(name, "outputs:"); }
+
+bool HasValue(const ComposedStage& stage, const std::string& attr) {
+  freeusd::usdc::Value v;
+  return stage.ResolveAtTime(attr, 0, &v);
+}
+
+std::vector<std::string> Connections(const ComposedStage& stage, const std::string& attr) {
+  if (stage.PropertyKind(attr) != "attribute") return {};
+  return stage.ResolveTargets(attr, "connectionPaths");
+}
+
+
+// A connection source counts when its prim is connectable and the attribute exists there.
+bool ValidSource(const ComposedStage& stage, const std::string& src) {
+  if (src.find('.') == std::string::npos) return false;
+  const std::string prim = PrimOf(src), name = NameOf(src);
+  return IsShadingAttr(name) && IsConnectable(stage, prim) && stage.PropertyKind(src) == "attribute";
+}
+
+// The connections of \p attr that lead to a shading attribute of a connectable prim.
+std::vector<std::string> ValidSources(const ComposedStage& stage, const std::string& attr) {
+  std::vector<std::string> valid;
+  for (const auto& s : Connections(stage, attr)) {
+    if (ValidSource(stage, s)) valid.push_back(s);
+  }
+  return valid;
+}
+
+void Walk(const ComposedStage& stage, const std::string& attr, bool outputs_only, std::vector<std::string>* seen,
+          std::vector<std::string>* out) {
+  for (const auto& src : ValidSources(stage, attr)) {
+    const bool output = StartsWith(NameOf(src), "outputs:");
+    const bool container = IsContainer(stage, PrimOf(src));
+    if (output && !container) {
+      out->push_back(src);  // a shader output produces the value
+      continue;
+    }
+    if (!container) continue;  // a shader's input is not a source of anything
+    if (std::find(seen->begin(), seen->end(), src) != seen->end()) continue;
+    // Through a node graph / material (the path so far guards against cycles); an interface
+    // input whose upstream gives nothing produces its own value.
+    seen->push_back(src);
+    const std::size_t before = out->size();
+    Walk(stage, src, outputs_only, seen, out);
+    seen->pop_back();
+    if (out->size() == before && !output && !outputs_only && HasValue(stage, src)) out->push_back(src);
+  }
+}
+
+}  // namespace
+
+std::vector<std::string> ComputeValueProducingAttributes(const ComposedStage& stage, const std::string& attr,
+                                                         bool outputs_only) {
+  std::vector<std::string> out, seen{attr};
+  if (!ValidSource(stage, attr)) return out;
+  Walk(stage, attr, outputs_only, &seen, &out);
+  // Nothing upstream: an input's own value is what counts.
+  if (out.empty() && !outputs_only && StartsWith(NameOf(attr), "inputs:") && HasValue(stage, attr)) out.push_back(attr);
+  return out;
+}
+
+bool ComputeMaterialSource(const ComposedStage& stage, const std::string& material, const std::string& terminal,
+                           const std::string& render_context, MaterialSource* out) {
+  if (!stage.GetPrim(material) || !stage.IsA(material, "Material")) return false;
+  std::vector<std::string> outputs;
+  if (!render_context.empty()) outputs.push_back(material + ".outputs:" + render_context + ":" + terminal);
+  outputs.push_back(material + ".outputs:" + terminal);
+  for (const auto& o : outputs) {
+    if (stage.PropertyKind(o) != "attribute") continue;
+    for (const auto& src : ComputeValueProducingAttributes(stage, o, true)) {
+      if (!stage.IsA(PrimOf(src), "Shader")) continue;
+      out->shader = PrimOf(src);
+      out->output_name = NameOf(src).substr(8);
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<CoordSysBinding> ComputeCoordSysBindings(const ComposedStage& stage, const std::string& prim) {
+  // Each applied CoordSysAPI:<name> instance, in apiSchemas order, on the prim and then on each
+  // ancestor; the nearest binding of a name wins, and one with no target is skipped.
+  std::vector<CoordSysBinding> out;
+  std::vector<std::string> names;
+  for (std::string p = prim; !p.empty() && p != "/"; p = Parent(p)) {
+    if (!stage.GetPrim(p)) continue;
+    for (const auto& api : stage.AppliedApiSchemas(p)) {
+      if (!StartsWith(api, "CoordSysAPI:")) continue;
+      const std::string name = api.substr(12);
+      const std::string rel = p + ".coordSys:" + name + ":binding";
+      if (stage.PropertyKind(rel) != "relationship") continue;
+      const auto targets = stage.ResolveTargets(rel, "targetPaths");
+      if (targets.empty() || std::find(names.begin(), names.end(), name) != names.end()) continue;
+      names.push_back(name);
+      out.push_back({name + ":binding", rel, targets[0]});
+    }
+  }
+  return out;
+}
+
+namespace {
+std::string Q(const std::string& s) { return "\"" + s + "\""; }
+std::string List(const std::vector<std::string>& v) {
+  std::string s = "[";
+  for (std::size_t i = 0; i < v.size(); ++i) s += (i ? "," : "") + Q(v[i]);
+  return s + "]";
+}
+}  // namespace
+
+std::string ShadeNetworkToJson(const ComposedStage& stage, const std::vector<std::string>& contexts) {
+  std::string attrs, mats, cs;
+  for (const auto& p : stage.Prims()) {
+    if (p.path == "/" || StartsWith(p.path, "/__Prototype")) continue;
+    if (IsConnectable(stage, p.path)) {
+      std::vector<std::string> props = p.properties;
+      if (stage.IsA(p.path, "Material")) {
+        // The schema's own terminals exist on every Material.
+        for (const char* b : {"outputs:surface", "outputs:displacement", "outputs:volume"}) {
+          if (std::find(props.begin(), props.end(), b) == props.end()) props.push_back(b);
+        }
+        std::sort(props.begin(), props.end());
+      }
+      for (const auto& prop : props) {
+        const std::string full = p.path + "." + prop;
+        if (!IsShadingAttr(prop) || (stage.PropertyKind(full) != "attribute" && !stage.IsA(p.path, "Material"))) continue;
+        attrs += (attrs.empty() ? "" : ",\n") + Q(full) + ":{\"all\":" + List(ComputeValueProducingAttributes(stage, full, false)) +
+                 ",\"outputs\":" + List(ComputeValueProducingAttributes(stage, full, true)) + "}";
+      }
+    }
+    if (stage.IsA(p.path, "Material")) {
+      std::string rec;
+      for (const char* term : {"surface", "displacement", "volume"}) {
+        std::string r;
+        for (const auto& ctx : contexts) {
+          MaterialSource s;
+          r += (r.empty() ? "" : ",") + Q(ctx.empty() ? "universal" : ctx) + ":" +
+               (ComputeMaterialSource(stage, p.path, term, ctx, &s) ? "[" + Q(s.shader) + "," + Q(s.output_name) + ",\"Output\"]"
+                                                                    : std::string("null"));
+        }
+        rec += (rec.empty() ? "" : ",") + Q(term) + ":{" + r + "}";
+      }
+      mats += (mats.empty() ? "" : ",\n") + Q(p.path) + ":{" + rec + "}";
+    }
+    const auto b = ComputeCoordSysBindings(stage, p.path);
+    if (!b.empty()) {
+      std::string r;
+      for (const auto& x : b) r += (r.empty() ? "[" : ",[") + Q(x.name) + "," + Q(x.binding) + "," + Q(x.target) + "]";
+      cs += (cs.empty() ? "" : ",\n") + Q(p.path) + ":[" + r + "]";
+    }
+  }
+  return "{\"attrs\":{" + attrs + "},\n\"materials\":{" + mats + "},\n\"coordsys\":{" + cs + "}}";
 }
 
 }  // namespace freeusd::compose

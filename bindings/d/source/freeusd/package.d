@@ -747,6 +747,33 @@ final class ComposedStage {
     }
 
     /// Bound material and binding of every prim for each comma-separated purpose, as JSON.
+    /// Attributes producing a shading input's or output's value, as a JSON array of paths.
+    string valueProducingAttributesJson(string attrPath, bool shaderOutputsOnly = false) {
+        return takeOwnedCString(freeusd_composed_stage_value_producing_attributes_json_utf8(handle, attrPath.toStringz,
+            shaderOutputsOnly ? 1 : 0));
+    }
+
+    /// Shader and output name driving a Material terminal; false when there is none.
+    bool materialSource(string materialPath, string terminal, string renderContext, out string shader, out string output) {
+        char* s, o;
+        const r = freeusd_composed_stage_material_source_utf8(handle, materialPath.toStringz, terminal.toStringz,
+            renderContext.toStringz, &s, &o);
+        if (r != 1) return false;
+        shader = takeOwnedCString(s);
+        output = takeOwnedCString(o);
+        return true;
+    }
+
+    /// Coordinate system bindings that apply to a prim, as JSON [[name, binding, target], ...].
+    string coordSysBindingsJson(string primPath) {
+        return takeOwnedCString(freeusd_composed_stage_coord_sys_bindings_json_utf8(handle, primPath.toStringz));
+    }
+
+    /// Shading networks of the whole stage for comma-separated render contexts (",ri,mtlx"), as JSON.
+    string shadeNetworkJson(string renderContexts = ",ri,mtlx") {
+        return takeOwnedCString(freeusd_composed_stage_shade_network_json_utf8(handle, renderContexts.toStringz));
+    }
+
     string materialBindingsJson(string purposes = "allPurpose,full,preview") {
         return takeOwnedCString(freeusd_composed_stage_material_bindings_json_utf8(handle, purposes.toStringz));
     }
@@ -1095,6 +1122,15 @@ unittest {
 unittest {
     import std.algorithm.searching : canFind, startsWith;
 
+    {
+        auto net = ComposedStage.open("../../tests/fixtures/compose/shade_network.usda");
+        assert(net.valueProducingAttributesJson("/Looks/Mat/NG/Surf.inputs:roughness") == `["/Looks/Mat.inputs:rough"]`);
+        string shader, output;
+        assert(net.materialSource("/Looks/Mat", "surface", "ri", shader, output) && shader == "/Looks/Mat/Ri" && output == "out");
+        assert(!net.materialSource("/Looks/Mat", "volume", "", shader, output));
+        assert(net.coordSysBindingsJson("/World/Child").startsWith(`[["uv:binding"`));
+        assert(net.shadeNetworkJson().canFind(`"materials"`));
+    }
     auto stage = ComposedStage.open("../../tests/fixtures/compose/skel.usda");
     assert(stage.skinnedPointsJson("/R/D", 2).startsWith("[[0,0,1],[0.91421356"));
     assert(stage.skinnedPointsJson("/R/Skel", 0) is null);

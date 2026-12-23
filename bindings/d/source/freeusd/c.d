@@ -348,6 +348,12 @@ int freeusd_stage_editor_save(FreeusdStageEditor* editor);
 void freeusd_stage_editor_free(FreeusdStageEditor* editor);
 int freeusd_composed_stage_bound_material_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
     const(char)* purpose_utf8, char** out_material_utf8, char** out_binding_utf8);
+char* freeusd_composed_stage_value_producing_attributes_json_utf8(const(FreeusdComposedStage)* stage,
+    const(char)* attr_path_utf8, int shader_outputs_only);
+int freeusd_composed_stage_material_source_utf8(const(FreeusdComposedStage)* stage, const(char)* material_path_utf8,
+    const(char)* terminal_utf8, const(char)* render_context_utf8, char** out_shader_utf8, char** out_output_name_utf8);
+char* freeusd_composed_stage_coord_sys_bindings_json_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8);
+char* freeusd_composed_stage_shade_network_json_utf8(const(FreeusdComposedStage)* stage, const(char)* render_contexts_utf8);
 char* freeusd_composed_stage_material_bindings_json_utf8(const(FreeusdComposedStage)* stage, const(char)* purposes_utf8);
 char* freeusd_composed_stage_skinned_json_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
     double time);
