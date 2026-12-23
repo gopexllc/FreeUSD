@@ -3937,6 +3937,27 @@ extern "C" {
         out_material_utf8: *mut *mut c_char,
         out_binding_utf8: *mut *mut c_char,
     ) -> c_int;
+    fn freeusd_composed_stage_value_producing_attributes_json_utf8(
+        stage: *const FreeusdComposedStage,
+        attr_path_utf8: *const c_char,
+        shader_outputs_only: c_int,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_material_source_utf8(
+        stage: *const FreeusdComposedStage,
+        material_path_utf8: *const c_char,
+        terminal_utf8: *const c_char,
+        render_context_utf8: *const c_char,
+        out_shader_utf8: *mut *mut c_char,
+        out_output_name_utf8: *mut *mut c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_coord_sys_bindings_json_utf8(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_shade_network_json_utf8(
+        stage: *const FreeusdComposedStage,
+        render_contexts_utf8: *const c_char,
+    ) -> *mut c_char;
     fn freeusd_composed_stage_material_bindings_json_utf8(
         stage: *const FreeusdComposedStage,
         purposes_utf8: *const c_char,
@@ -4181,6 +4202,40 @@ impl ComposedStage {
         let material = take_c_string(m);
         let binding = take_c_string(b);
         Ok(if r == 1 { Some((material, binding.unwrap_or_default())) } else { None })
+    }
+
+    /// Attributes producing a shading input's or output's value, as a JSON array of paths.
+    pub fn value_producing_attributes_json(&self, attr_path: &str, shader_outputs_only: bool) -> Option<String> {
+        let p = CString::new(attr_path).ok()?;
+        take_c_string(unsafe {
+            freeusd_composed_stage_value_producing_attributes_json_utf8(self.ptr, p.as_ptr(), shader_outputs_only as c_int)
+        })
+    }
+
+    /// (shader path, output name) driving a Material terminal for a render context ("" = universal).
+    pub fn material_source(&self, material_path: &str, terminal: &str, render_context: &str) -> Option<(String, String)> {
+        let m = CString::new(material_path).ok()?;
+        let t = CString::new(terminal).ok()?;
+        let c = CString::new(render_context).ok()?;
+        let mut s: *mut c_char = std::ptr::null_mut();
+        let mut o: *mut c_char = std::ptr::null_mut();
+        let r = unsafe { freeusd_composed_stage_material_source_utf8(self.ptr, m.as_ptr(), t.as_ptr(), c.as_ptr(), &mut s, &mut o) };
+        if r != 1 {
+            return None;
+        }
+        Some((take_c_string(s)?, take_c_string(o)?))
+    }
+
+    /// Coordinate system bindings that apply to a prim, as JSON [[name, binding, target], ...].
+    pub fn coord_sys_bindings_json(&self, prim_path: &str) -> Option<String> {
+        let p = CString::new(prim_path).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_coord_sys_bindings_json_utf8(self.ptr, p.as_ptr()) })
+    }
+
+    /// Shading networks of the whole stage for comma-separated render contexts (",ri,mtlx"), as JSON.
+    pub fn shade_network_json(&self, render_contexts: &str) -> Option<String> {
+        let p = CString::new(render_contexts).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_shade_network_json_utf8(self.ptr, p.as_ptr()) })
     }
 
     /// Bound material and binding of every prim for each comma-separated purpose, as JSON.
@@ -4588,6 +4643,23 @@ mod tests {
         assert!(stage.skinned_json("/R/G/C", 2.0).unwrap().contains("\"transform\":["));
         assert!(stage.skinned_json("/R/Skel", 0.0).is_none());
         assert!(stage.skel_json("0,2").unwrap().contains("\"/R/Skel\""));
+    }
+
+    #[test]
+    fn shade_network() {
+        let root = fixture_path("compose/shade_network.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert_eq!(
+            stage.value_producing_attributes_json("/Looks/Mat/NG/Surf.inputs:roughness", false).unwrap(),
+            "[\"/Looks/Mat.inputs:rough\"]"
+        );
+        assert_eq!(
+            stage.material_source("/Looks/Mat", "surface", "ri"),
+            Some(("/Looks/Mat/Ri".to_string(), "out".to_string()))
+        );
+        assert!(stage.material_source("/Looks/Mat", "volume", "").is_none());
+        assert!(stage.coord_sys_bindings_json("/World/Child").unwrap().starts_with("[[\"uv:binding\""));
+        assert!(stage.shade_network_json(",ri").unwrap().contains("\"materials\""));
     }
 
     #[test]

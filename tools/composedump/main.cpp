@@ -39,6 +39,8 @@ int main(int argc, char** argv) {
   std::string purposes = "default";         // --purposes default,render
   std::string skel_times;                   // --skel 0,1,2: skeleton poses and skinned points JSON
   std::string shade;                        // --shade allPurpose,full,preview: material bindings JSON
+  std::string shadenet;                     // --shadenet ,ri,mtlx: shading networks JSON (render contexts)
+  bool want_shadenet = false;
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--no-payloads") opt.load_payloads = false;
@@ -48,6 +50,7 @@ int main(int argc, char** argv) {
     else if (a == "--geom" && i + 1 < argc) geom_time = argv[++i];
     else if (a == "--purposes" && i + 1 < argc) purposes = argv[++i];
     else if (a == "--shade" && i + 1 < argc) shade = argv[++i];
+    else if (a == "--shadenet" && i + 1 < argc) shadenet = argv[++i], want_shadenet = true;
     else if (a == "--skel" && i + 1 < argc) skel_times = argv[++i];
     else if (a == "--schema") with_schema = true;
     else if (a == "--opinions" && i + 1 < argc) show = argv[++i];
@@ -102,6 +105,21 @@ int main(int argc, char** argv) {
     std::string t;
     while (std::getline(ss, t, ',')) ts.push_back(std::stod(t));
     std::fputs(SkelToJson(*stage, ts).c_str(), stdout);
+    return 0;
+  }
+  if (want_shadenet) {
+    std::vector<std::string> ctxs;
+    std::string cur;
+    for (char c : shadenet + ",") {
+      if (c == ',') {
+        ctxs.push_back(cur);
+        cur.clear();
+      } else {
+        cur += c;
+      }
+    }
+    std::fputs(ShadeNetworkToJson(*stage, ctxs).c_str(), stdout);
+    std::fputs("\n", stdout);
     return 0;
   }
   if (!shade.empty()) {

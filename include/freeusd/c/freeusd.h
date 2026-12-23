@@ -1346,6 +1346,46 @@ FREEUSD_C_API char* freeusd_composed_stage_material_bindings_json_utf8(const Fre
                                                                        const char* purposes_utf8);
 
 /*
+ * UsdShade networks (see docs/shading-networks.md): value-producing attributes, material
+ * terminal sources per render context, coordinate system bindings.
+ */
+
+/**
+ * Attributes that produce the value of a shading input or output, as a JSON array of attribute
+ * paths. With @p shader_outputs_only nonzero only shader outputs are listed. Free with
+ * @ref freeusd_string_free. NULL on a null argument.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_value_producing_attributes_json_utf8(const FreeusdComposedStage* stage,
+                                                                                const char* attr_path_utf8,
+                                                                                int shader_outputs_only);
+
+/**
+ * Shader output driving a Material terminal ("surface", "displacement", "volume") for a render
+ * context ("" or NULL for the universal one). Returns 1 and sets @p *out_shader_utf8 and
+ * @p *out_output_name_utf8 (free both with @ref freeusd_string_free; either may be NULL), 0
+ * when there is none, -1 on a null argument.
+ */
+FREEUSD_C_API int freeusd_composed_stage_material_source_utf8(const FreeusdComposedStage* stage,
+                                                              const char* material_path_utf8, const char* terminal_utf8,
+                                                              const char* render_context_utf8, char** out_shader_utf8,
+                                                              char** out_output_name_utf8);
+
+/**
+ * Coordinate system bindings that apply to a prim (its own, then inherited), as JSON
+ * [[name, binding relationship, target], ...]. Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_coord_sys_bindings_json_utf8(const FreeusdComposedStage* stage,
+                                                                        const char* prim_path_utf8);
+
+/**
+ * Value-producing attributes, material sources for the comma-separated render contexts
+ * (an empty entry is the universal context, as in ",ri,mtlx") and coordinate system bindings of
+ * the whole stage, as JSON. Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_shade_network_json_utf8(const FreeusdComposedStage* stage,
+                                                                   const char* render_contexts_utf8);
+
+/*
  * UsdSkel evaluation (see docs/skel-evaluation.md): skeleton poses, blend shapes, linear blend
  * and dual quaternion skinning.
  */

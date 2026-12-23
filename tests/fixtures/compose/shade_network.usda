@@ -1,0 +1,59 @@
+#usda 1.0
+# UsdShade networks (docs/shading-networks.md). Written for this project; expected results
+# were checked against OpenUSD as a black box (scripts/shadenet_openusd_conformance.py).
+def Scope "Looks"
+{
+    def Material "Mat"
+    {
+        float inputs:rough = 0.4
+        token outputs:surface.connect = </Looks/Mat/NG.outputs:out>
+        token outputs:ri:surface.connect = </Looks/Mat/Ri.outputs:out>
+        token outputs:mtlx:surface.connect = </Looks/Missing.outputs:out>
+        def Shader "Ri"
+        {
+            uniform token info:id = "PxrSurface"
+            token outputs:out
+        }
+        def NodeGraph "NG"
+        {
+            float inputs:rough.connect = </Looks/Mat.inputs:rough>
+            float inputs:unset
+            token outputs:out.connect = </Looks/Mat/NG/Surf.outputs:surface>
+            def Shader "Surf"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:roughness.connect = </Looks/Mat/NG.inputs:rough>
+                color3f inputs:diffuseColor = (1, 0, 0)
+                color3f inputs:diffuseColor.connect = </Looks/Mat/NG/Tex.outputs:rgb>
+                float inputs:metallic = 1
+                float inputs:metallic.connect = </Looks/Mat/NG.inputs:unset>
+                token outputs:surface
+            }
+            def Shader "Tex"
+            {
+                uniform token info:id = "UsdUVTexture"
+                float3 outputs:rgb
+            }
+        }
+    }
+}
+def Xform "Frames"
+{
+    def Xform "Proj"
+    {
+    }
+}
+def Xform "World" (
+    prepend apiSchemas = ["CoordSysAPI:proj", "CoordSysAPI:uv"]
+)
+{
+    rel coordSys:proj:binding = </Frames/Proj>
+    rel coordSys:uv:binding = </Frames>
+    rel coordSys:other:binding = </Frames>
+    def Xform "Child" (
+        prepend apiSchemas = ["CoordSysAPI:uv"]
+    )
+    {
+        rel coordSys:uv:binding = </Frames/Proj>
+    }
+}

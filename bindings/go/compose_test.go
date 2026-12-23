@@ -305,6 +305,29 @@ func TestMaterialBinding(t *testing.T) {
 	}
 }
 
+func TestShadeNetwork(t *testing.T) {
+	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "shade_network.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if j, err := s.ValueProducingAttributesJSON("/Looks/Mat/NG/Surf.inputs:roughness", false); err != nil || j != `["/Looks/Mat.inputs:rough"]` {
+		t.Fatalf("value producing: %q %v", j, err)
+	}
+	if sh, out, ok, err := s.MaterialSource("/Looks/Mat", "surface", "ri"); !ok || err != nil || sh != "/Looks/Mat/Ri" || out != "out" {
+		t.Fatalf("material source: %q %q %v %v", sh, out, ok, err)
+	}
+	if _, _, ok, err := s.MaterialSource("/Looks/Mat", "volume", ""); ok || err != nil {
+		t.Fatal("volume has no source")
+	}
+	if j, err := s.CoordSysBindingsJSON("/World/Child"); err != nil || !strings.HasPrefix(j, `[["uv:binding"`) {
+		t.Fatalf("coordsys: %q %v", j, err)
+	}
+	if j, err := s.ShadeNetworkJSON(",ri"); err != nil || !strings.Contains(j, `"materials"`) {
+		t.Fatalf("network: %v", err)
+	}
+}
+
 func TestSkel(t *testing.T) {
 	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "skel.usda"), true)
 	if err != nil {
