@@ -2618,6 +2618,62 @@ func (s *ComposedStage) ShadeNetworkJSON(renderContexts string) (string, error) 
 	return out, nil
 }
 
+// LightLink reports whether the light reaches the prim through its lightLink collection, or
+// with shadow set, whether it casts shadows on the prim through its shadowLink collection.
+func (s *ComposedStage) LightLink(lightPath, primPath string, shadow bool) (bool, error) {
+	cl := C.CString(lightPath)
+	defer C.free(unsafe.Pointer(cl))
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	sh := C.int(0)
+	if shadow {
+		sh = 1
+	}
+	r := C.freeusd_composed_stage_light_link_utf8(s.p, cl, cp, sh)
+	if r < 0 {
+		return false, lastError()
+	}
+	return r == 1, nil
+}
+
+// LightListJSON returns the sorted lights and light filters found from a prim as a JSON array.
+// consultCache walks the model hierarchy and uses authored lightList caches.
+func (s *ComposedStage) LightListJSON(primPath string, consultCache bool) (string, error) {
+	cp := C.CString(primPath)
+	defer C.free(unsafe.Pointer(cp))
+	cc := C.int(0)
+	if consultCache {
+		cc = 1
+	}
+	out, ok := takeCString(C.freeusd_composed_stage_light_list_json_utf8(s.p, cp, cc))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
+// IsCollisionEnabled reports whether two PhysicsCollisionGroup prims may collide.
+func (s *ComposedStage) IsCollisionEnabled(groupA, groupB string) (bool, error) {
+	ca := C.CString(groupA)
+	defer C.free(unsafe.Pointer(ca))
+	cb := C.CString(groupB)
+	defer C.free(unsafe.Pointer(cb))
+	r := C.freeusd_composed_stage_collision_enabled_utf8(s.p, ca, cb)
+	if r < 0 {
+		return false, lastError()
+	}
+	return r == 1, nil
+}
+
+// LuxPhysicsJSON returns light links, light lists and the collision group table as JSON.
+func (s *ComposedStage) LuxPhysicsJSON() (string, error) {
+	out, ok := takeCString(C.freeusd_composed_stage_lux_physics_json_utf8(s.p))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
 // MaterialBindingsJSON returns the bound material and binding of every prim for each of the
 // comma-separated purposes as JSON.
 func (s *ComposedStage) MaterialBindingsJSON(purposes string) (string, error) {

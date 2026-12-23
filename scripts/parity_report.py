@@ -136,6 +136,10 @@ def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
     _, out = run([sys.executable, "scripts/shadenet_openusd_conformance.py", dump, "--seeds", "200",
                   "--oracle-python", oracle], timeout=7200)
     rows.append(("UsdShade networks and coordinate systems", last_match(r"^shadenet: (.*)$", out) or "did not finish"))
+    _, out = run([sys.executable, "scripts/lux_openusd_conformance.py", dump, "--seeds", "200",
+                  "--oracle-python", oracle], timeout=7200)
+    rows.append(("UsdLux light links and lists, UsdPhysics collision groups",
+                 last_match(r"^lux: (.*)$", out) or "did not finish"))
     _, out = run([sys.executable, "scripts/edit_openusd_conformance.py",
                   os.path.join(os.path.dirname(dump), "freeusd_edit"), "--seeds", "200",
                   "--oracle-python", oracle], timeout=7200)

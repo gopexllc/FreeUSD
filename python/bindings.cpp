@@ -13,6 +13,7 @@
 #include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/shade.hpp"
+#include "freeusd/compose/lux.hpp"
 #include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/ar/resolvedPath.hpp"
@@ -644,6 +645,36 @@ PYBIND11_MODULE(_native, m) {
             "shade_network_json",
             [](const fc::ComposedStage& s, const std::vector<std::string>& ctxs) { return fc::ShadeNetworkToJson(s, ctxs); },
             py::arg("render_contexts") = std::vector<std::string>{"", "ri", "mtlx"})
+        .def("light_illuminates", &fc::LightIlluminates, py::arg("light_path"), py::arg("prim_path"),
+             "Whether the light's lightLink collection includes the prim.")
+        .def("light_shadows", &fc::LightShadows, py::arg("light_path"), py::arg("prim_path"),
+             "Whether the light's shadowLink collection includes the prim.")
+        .def(
+            "light_list",
+            [](const fc::ComposedStage& s, const std::string& prim, bool consult_cache) {
+              return fc::ComputeLightList(s, prim,
+                                          consult_cache ? fc::LightListMode::kConsultModelHierarchyCache
+                                                        : fc::LightListMode::kIgnoreCache);
+            },
+            py::arg("prim_path") = "/", py::arg("consult_model_hierarchy_cache") = false,
+            "Sorted lights and light filters found from a prim.")
+        .def(
+            "collision_group_table",
+            [](const fc::ComposedStage& s) {
+              auto t = fc::ComputeCollisionGroupTable(s);
+              std::vector<std::vector<bool>> rows(t.groups.size());
+              for (std::size_t i = 0; i < t.groups.size(); ++i)
+                for (std::size_t j = 0; j < t.groups.size(); ++j) rows[i].push_back(t.enabled[i * t.groups.size() + j]);
+              return py::make_tuple(t.groups, rows);
+            },
+            "(groups, enabled matrix) for the PhysicsCollisionGroup prims in stage order.")
+        .def(
+            "is_collision_enabled",
+            [](const fc::ComposedStage& s, const std::string& a, const std::string& b) {
+              return fc::ComputeCollisionGroupTable(s).IsCollisionEnabled(a, b);
+            },
+            py::arg("group_a"), py::arg("group_b"))
+        .def("lux_physics_json", &fc::LuxPhysicsToJson)
         .def(
             "material_bindings_json",
             [](const fc::ComposedStage& s, const std::vector<std::string>& purposes) {
