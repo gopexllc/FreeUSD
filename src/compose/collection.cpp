@@ -837,7 +837,8 @@ bool ReadCollection(const ComposedStage& stage, const std::string& collection_pa
   const std::string base = c->prim + ".collection:" + c->name + ":";
   Value v;
   if (stage.ResolveDefault(base + "expansionRule", &v) && !v.strings.empty()) c->rule = v.strings[0];
-  if (stage.ResolveDefault(base + "includeRoot", &v) && !v.ints.empty()) c->include_root = v.ints[0] != 0;
+  // The fallback counts too: LightAPI's lightLink and shadowLink collections include the root.
+  if (stage.ResolveAtTimeOrFallback(base + "includeRoot", 0, &v) && !v.ints.empty()) c->include_root = v.ints[0] != 0;
   if (stage.ResolveDefault(base + "membershipExpression", &v) && !v.strings.empty()) c->expression = v.strings[0];
   c->includes = stage.ResolveTargets(base + "includes", "targetPaths");
   c->excludes = stage.ResolveTargets(base + "excludes", "targetPaths");

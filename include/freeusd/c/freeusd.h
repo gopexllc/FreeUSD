@@ -1386,6 +1386,40 @@ FREEUSD_C_API char* freeusd_composed_stage_shade_network_json_utf8(const Freeusd
                                                                    const char* render_contexts_utf8);
 
 /*
+ * UsdLux light linking and light lists, UsdPhysics collision groups (see docs/lights-physics.md).
+ */
+
+/**
+ * 1 when the light at @p light_path_utf8 reaches @p prim_path_utf8 through its lightLink
+ * collection (@p shadow 0) or casts shadows on it through its shadowLink collection (@p shadow
+ * non-zero), 0 when not, -1 on error (see @ref freeusd_last_error_message).
+ */
+FREEUSD_C_API int freeusd_composed_stage_light_link_utf8(const FreeusdComposedStage* stage, const char* light_path_utf8,
+                                                         const char* prim_path_utf8, int shadow);
+
+/**
+ * Lights and light filters found from @p prim_path_utf8 as a sorted JSON array of paths. With
+ * @p consult_model_hierarchy_cache non-zero the search walks the model hierarchy and uses authored
+ * lightList caches. Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_light_list_json_utf8(const FreeusdComposedStage* stage,
+                                                                const char* prim_path_utf8,
+                                                                int consult_model_hierarchy_cache);
+
+/**
+ * 1 when the two PhysicsCollisionGroup prims may collide, 0 when filtered, -1 on error. Paths that
+ * are not collision groups always collide.
+ */
+FREEUSD_C_API int freeusd_composed_stage_collision_enabled_utf8(const FreeusdComposedStage* stage,
+                                                                const char* group_a_utf8, const char* group_b_utf8);
+
+/**
+ * Light links, light lists (both modes) and the collision group table of the whole stage as JSON.
+ * Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_lux_physics_json_utf8(const FreeusdComposedStage* stage);
+
+/*
  * UsdSkel evaluation (see docs/skel-evaluation.md): skeleton poses, blend shapes, linear blend
  * and dual quaternion skinning.
  */

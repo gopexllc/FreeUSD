@@ -328,6 +328,29 @@ func TestShadeNetwork(t *testing.T) {
 	}
 }
 
+func TestLuxPhysics(t *testing.T) {
+	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "lux.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if ok, err := s.LightLink("/World/Key", "/World/Set/Cup", false); ok || err != nil {
+		t.Fatalf("cup is excluded: %v", err)
+	}
+	if ok, err := s.LightLink("/World/Key", "/World/Set/Table", true); !ok || err != nil {
+		t.Fatalf("table casts shadows: %v", err)
+	}
+	if j, err := s.LightListJSON("/World", true); err != nil || j != `["/World/Set/Key"]` {
+		t.Fatalf("light list: %q %v", j, err)
+	}
+	if ok, err := s.IsCollisionEnabled("/Physics/Props", "/Physics/Floor"); ok || err != nil {
+		t.Fatalf("props and floor are filtered: %v", err)
+	}
+	if j, err := s.LuxPhysicsJSON(); err != nil || !strings.Contains(j, `"collision"`) {
+		t.Fatalf("json: %v", err)
+	}
+}
+
 func TestSkel(t *testing.T) {
 	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "skel.usda"), true)
 	if err != nil {

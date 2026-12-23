@@ -16,6 +16,7 @@
 
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/compose/geom.hpp"
+#include "freeusd/compose/lux.hpp"
 #include "freeusd/compose/shade.hpp"
 #include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/json.hpp"
@@ -41,6 +42,7 @@ int main(int argc, char** argv) {
   std::string shade;                        // --shade allPurpose,full,preview: material bindings JSON
   std::string shadenet;                     // --shadenet ,ri,mtlx: shading networks JSON (render contexts)
   bool want_shadenet = false;
+  bool want_lux = false;                    // --lux: light links, light lists, collision groups JSON
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     if (a == "--no-payloads") opt.load_payloads = false;
@@ -50,6 +52,7 @@ int main(int argc, char** argv) {
     else if (a == "--geom" && i + 1 < argc) geom_time = argv[++i];
     else if (a == "--purposes" && i + 1 < argc) purposes = argv[++i];
     else if (a == "--shade" && i + 1 < argc) shade = argv[++i];
+    else if (a == "--lux") want_lux = true;
     else if (a == "--shadenet" && i + 1 < argc) shadenet = argv[++i], want_shadenet = true;
     else if (a == "--skel" && i + 1 < argc) skel_times = argv[++i];
     else if (a == "--schema") with_schema = true;
@@ -105,6 +108,11 @@ int main(int argc, char** argv) {
     std::string t;
     while (std::getline(ss, t, ',')) ts.push_back(std::stod(t));
     std::fputs(SkelToJson(*stage, ts).c_str(), stdout);
+    return 0;
+  }
+  if (want_lux) {
+    std::fputs(LuxPhysicsToJson(*stage).c_str(), stdout);
+    std::fputs("\n", stdout);
     return 0;
   }
   if (want_shadenet) {

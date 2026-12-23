@@ -3958,6 +3958,23 @@ extern "C" {
         stage: *const FreeusdComposedStage,
         render_contexts_utf8: *const c_char,
     ) -> *mut c_char;
+    fn freeusd_composed_stage_light_link_utf8(
+        stage: *const FreeusdComposedStage,
+        light_path_utf8: *const c_char,
+        prim_path_utf8: *const c_char,
+        shadow: c_int,
+    ) -> c_int;
+    fn freeusd_composed_stage_light_list_json_utf8(
+        stage: *const FreeusdComposedStage,
+        prim_path_utf8: *const c_char,
+        consult_model_hierarchy_cache: c_int,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_collision_enabled_utf8(
+        stage: *const FreeusdComposedStage,
+        group_a_utf8: *const c_char,
+        group_b_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_composed_stage_lux_physics_json_utf8(stage: *const FreeusdComposedStage) -> *mut c_char;
     fn freeusd_composed_stage_material_bindings_json_utf8(
         stage: *const FreeusdComposedStage,
         purposes_utf8: *const c_char,
@@ -4236,6 +4253,38 @@ impl ComposedStage {
     pub fn shade_network_json(&self, render_contexts: &str) -> Option<String> {
         let p = CString::new(render_contexts).ok()?;
         take_c_string(unsafe { freeusd_composed_stage_shade_network_json_utf8(self.ptr, p.as_ptr()) })
+    }
+
+    /// Whether the light reaches the prim (lightLink), or with `shadow`, casts shadows on it
+    /// (shadowLink). None on error.
+    pub fn light_link(&self, light_path: &str, prim_path: &str, shadow: bool) -> Option<bool> {
+        let l = CString::new(light_path).ok()?;
+        let p = CString::new(prim_path).ok()?;
+        match unsafe { freeusd_composed_stage_light_link_utf8(self.ptr, l.as_ptr(), p.as_ptr(), shadow as c_int) } {
+            r if r < 0 => None,
+            r => Some(r == 1),
+        }
+    }
+
+    /// Sorted lights and light filters found from a prim, as a JSON array.
+    pub fn light_list_json(&self, prim_path: &str, consult_cache: bool) -> Option<String> {
+        let p = CString::new(prim_path).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_light_list_json_utf8(self.ptr, p.as_ptr(), consult_cache as c_int) })
+    }
+
+    /// Whether two PhysicsCollisionGroup prims may collide. None on error.
+    pub fn is_collision_enabled(&self, group_a: &str, group_b: &str) -> Option<bool> {
+        let a = CString::new(group_a).ok()?;
+        let b = CString::new(group_b).ok()?;
+        match unsafe { freeusd_composed_stage_collision_enabled_utf8(self.ptr, a.as_ptr(), b.as_ptr()) } {
+            r if r < 0 => None,
+            r => Some(r == 1),
+        }
+    }
+
+    /// Light links, light lists and the collision group table as JSON.
+    pub fn lux_physics_json(&self) -> Option<String> {
+        take_c_string(unsafe { freeusd_composed_stage_lux_physics_json_utf8(self.ptr) })
     }
 
     /// Bound material and binding of every prim for each comma-separated purpose, as JSON.
@@ -4660,6 +4709,17 @@ mod tests {
         assert!(stage.material_source("/Looks/Mat", "volume", "").is_none());
         assert!(stage.coord_sys_bindings_json("/World/Child").unwrap().starts_with("[[\"uv:binding\""));
         assert!(stage.shade_network_json(",ri").unwrap().contains("\"materials\""));
+    }
+
+    #[test]
+    fn lux_physics() {
+        let root = fixture_path("compose/lux.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert_eq!(stage.light_link("/World/Key", "/World/Set/Cup", false), Some(false));
+        assert_eq!(stage.light_link("/World/Key", "/World/Set/Table", true), Some(true));
+        assert_eq!(stage.light_list_json("/World", true).as_deref(), Some("[\"/World/Set/Key\"]"));
+        assert_eq!(stage.is_collision_enabled("/Physics/Debris", "/Physics/Dust"), Some(false));
+        assert!(stage.lux_physics_json().unwrap().contains("\"collision\""));
     }
 
     #[test]

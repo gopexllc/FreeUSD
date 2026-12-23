@@ -22,6 +22,7 @@
 #include "freeusd/ar/packageUtils.hpp"
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/shade.hpp"
+#include "freeusd/compose/lux.hpp"
 #include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/variableExpression.hpp"
 #include "freeusd/io/usda.hpp"
@@ -5686,6 +5687,70 @@ char* freeusd_composed_stage_skel_json_utf8(const FreeusdComposedStage* stage, c
     if (times.empty()) times.push_back(0);
     clear_error();
     return dup_cstr(freeusd::compose::SkelToJson(*stage->inner, times));
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+int freeusd_composed_stage_light_link_utf8(const FreeusdComposedStage* stage, const char* light_path_utf8,
+                                           const char* prim_path_utf8, int shadow) {
+  if (!stage || !stage->inner || !light_path_utf8 || !prim_path_utf8) {
+    set_error("freeusd_composed_stage_light_link_utf8: null argument");
+    return -1;
+  }
+  try {
+    clear_error();
+    return shadow ? freeusd::compose::LightShadows(*stage->inner, light_path_utf8, prim_path_utf8)
+                  : freeusd::compose::LightIlluminates(*stage->inner, light_path_utf8, prim_path_utf8);
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return -1;
+  }
+}
+
+char* freeusd_composed_stage_light_list_json_utf8(const FreeusdComposedStage* stage, const char* prim_path_utf8,
+                                                  int consult_model_hierarchy_cache) {
+  if (!stage || !stage->inner || !prim_path_utf8) {
+    set_error("freeusd_composed_stage_light_list_json_utf8: null argument");
+    return nullptr;
+  }
+  try {
+    const auto mode = consult_model_hierarchy_cache ? freeusd::compose::LightListMode::kConsultModelHierarchyCache
+                                                    : freeusd::compose::LightListMode::kIgnoreCache;
+    auto out = JsonStrings(freeusd::compose::ComputeLightList(*stage->inner, prim_path_utf8, mode));
+    clear_error();
+    return dup_cstr(out);
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+int freeusd_composed_stage_collision_enabled_utf8(const FreeusdComposedStage* stage, const char* group_a_utf8,
+                                                  const char* group_b_utf8) {
+  if (!stage || !stage->inner || !group_a_utf8 || !group_b_utf8) {
+    set_error("freeusd_composed_stage_collision_enabled_utf8: null argument");
+    return -1;
+  }
+  try {
+    clear_error();
+    return freeusd::compose::ComputeCollisionGroupTable(*stage->inner).IsCollisionEnabled(group_a_utf8, group_b_utf8);
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return -1;
+  }
+}
+
+char* freeusd_composed_stage_lux_physics_json_utf8(const FreeusdComposedStage* stage) {
+  if (!stage || !stage->inner) {
+    set_error("freeusd_composed_stage_lux_physics_json_utf8: null stage");
+    return nullptr;
+  }
+  try {
+    auto out = freeusd::compose::LuxPhysicsToJson(*stage->inner);
+    clear_error();
+    return dup_cstr(out);
   } catch (const std::exception& e) {
     set_error(e.what());
     return nullptr;

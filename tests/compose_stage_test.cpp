@@ -17,6 +17,7 @@
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/compose/edit.hpp"
 #include "freeusd/compose/geom.hpp"
+#include "freeusd/compose/lux.hpp"
 #include "freeusd/compose/shade.hpp"
 #include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/stage.hpp"
@@ -529,6 +530,33 @@ void TestSkel() {
         "skel: per-prim JSON");
 }
 
+void TestLuxPhysics() {
+  namespace fc = freeusd::compose;
+  // Expected values checked against OpenUSD v26.11 (scripts/lux_openusd_conformance.py).
+  auto stage = Open("lux.usda");
+  if (!stage) return;
+  using V = std::vector<std::string>;
+  Check(fc::LightIlluminates(*stage, "/World/Key", "/World/Set/Table"), "lux: include reaches descendants");
+  Check(!fc::LightIlluminates(*stage, "/World/Key", "/World/Set/Cup"), "lux: excluded prim");
+  Check(fc::LightIlluminates(*stage, "/World/Key", "/Physics"), "lux: includeRoot defaults to true");
+  Check(!fc::LightShadows(*stage, "/World/Key", "/World/Set"), "lux: shadowLink includeRoot false");
+  Check(fc::LightShadows(*stage, "/World/Key", "/World/Set/Table"), "lux: shadowLink include");
+  Check(fc::ComputeLightList(*stage, "/World") == V{"/World/Blocker", "/World/Key", "/World/Set/Lamp", "/World/Set/Sun"},
+        "lux: light list ignoring caches");
+  Check(fc::ComputeLightList(*stage, "/World", fc::LightListMode::kConsultModelHierarchyCache) == V{"/World/Set/Key"},
+        "lux: authored lightList cache is used as is");
+  Check(fc::ComputeLightList(*stage, "/World/Set", fc::LightListMode::kConsultModelHierarchyCache).empty(),
+        "lux: cache walk only enters models");
+  auto t = fc::ComputeCollisionGroupTable(*stage);
+  Check(t.groups.size() == 5, "physics: five collision groups");
+  Check(!t.IsCollisionEnabled("/Physics/Props", "/Physics/Floor"), "physics: filtered pair");
+  Check(!t.IsCollisionEnabled("/Physics/Floor", "/Physics/Props"), "physics: filtering is symmetric");
+  Check(!t.IsCollisionEnabled("/Physics/Ghosts", "/Physics/Ghosts"), "physics: inverted empty list filters all");
+  Check(!t.IsCollisionEnabled("/Physics/Debris", "/Physics/Dust"), "physics: merged groups share filters");
+  Check(t.IsCollisionEnabled("/Physics/Debris", "/Physics/Props"), "physics: unfiltered pair");
+  Check(t.IsCollisionEnabled("/Physics/Props", "/World"), "physics: non-group paths collide");
+}
+
 int main() {
   TestArcs();
   TestRelocate();
@@ -546,6 +574,7 @@ int main() {
   TestMaterialBinding();
   TestSkel();
   TestShadeNetwork();
+  TestLuxPhysics();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

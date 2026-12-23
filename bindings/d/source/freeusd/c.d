@@ -354,6 +354,13 @@ int freeusd_composed_stage_material_source_utf8(const(FreeusdComposedStage)* sta
     const(char)* terminal_utf8, const(char)* render_context_utf8, char** out_shader_utf8, char** out_output_name_utf8);
 char* freeusd_composed_stage_coord_sys_bindings_json_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8);
 char* freeusd_composed_stage_shade_network_json_utf8(const(FreeusdComposedStage)* stage, const(char)* render_contexts_utf8);
+int freeusd_composed_stage_light_link_utf8(const(FreeusdComposedStage)* stage, const(char)* light_path_utf8,
+    const(char)* prim_path_utf8, int shadow);
+char* freeusd_composed_stage_light_list_json_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
+    int consult_model_hierarchy_cache);
+int freeusd_composed_stage_collision_enabled_utf8(const(FreeusdComposedStage)* stage, const(char)* group_a_utf8,
+    const(char)* group_b_utf8);
+char* freeusd_composed_stage_lux_physics_json_utf8(const(FreeusdComposedStage)* stage);
 char* freeusd_composed_stage_material_bindings_json_utf8(const(FreeusdComposedStage)* stage, const(char)* purposes_utf8);
 char* freeusd_composed_stage_skinned_json_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
     double time);

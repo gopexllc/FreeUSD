@@ -774,6 +774,30 @@ final class ComposedStage {
         return takeOwnedCString(freeusd_composed_stage_shade_network_json_utf8(handle, renderContexts.toStringz));
     }
 
+    /// Whether the light reaches the prim (lightLink), or with shadow, casts shadows on it (shadowLink).
+    bool lightLink(string lightPath, string primPath, bool shadow = false) {
+        immutable r = freeusd_composed_stage_light_link_utf8(handle, lightPath.toStringz, primPath.toStringz, shadow ? 1 : 0);
+        enforce(r >= 0, lastErrorMessage());
+        return r == 1;
+    }
+
+    /// Sorted lights and light filters found from a prim, as a JSON array.
+    string lightListJson(string primPath = "/", bool consultCache = false) {
+        return takeOwnedCString(freeusd_composed_stage_light_list_json_utf8(handle, primPath.toStringz, consultCache ? 1 : 0));
+    }
+
+    /// Whether two PhysicsCollisionGroup prims may collide.
+    bool isCollisionEnabled(string groupA, string groupB) {
+        immutable r = freeusd_composed_stage_collision_enabled_utf8(handle, groupA.toStringz, groupB.toStringz);
+        enforce(r >= 0, lastErrorMessage());
+        return r == 1;
+    }
+
+    /// Light links, light lists and the collision group table as JSON.
+    string luxPhysicsJson() {
+        return takeOwnedCString(freeusd_composed_stage_lux_physics_json_utf8(handle));
+    }
+
     string materialBindingsJson(string purposes = "allPurpose,full,preview") {
         return takeOwnedCString(freeusd_composed_stage_material_bindings_json_utf8(handle, purposes.toStringz));
     }
@@ -1130,6 +1154,14 @@ unittest {
         assert(!net.materialSource("/Looks/Mat", "volume", "", shader, output));
         assert(net.coordSysBindingsJson("/World/Child").startsWith(`[["uv:binding"`));
         assert(net.shadeNetworkJson().canFind(`"materials"`));
+    }
+    {
+        auto lux = ComposedStage.open("../../tests/fixtures/compose/lux.usda");
+        assert(!lux.lightLink("/World/Key", "/World/Set/Cup"));
+        assert(lux.lightLink("/World/Key", "/World/Set/Table", true));
+        assert(lux.lightListJson("/World", true) == `["/World/Set/Key"]`);
+        assert(!lux.isCollisionEnabled("/Physics/Props", "/Physics/Floor"));
+        assert(lux.luxPhysicsJson().canFind(`"collision"`));
     }
     auto stage = ComposedStage.open("../../tests/fixtures/compose/skel.usda");
     assert(stage.skinnedPointsJson("/R/D", 2).startsWith("[[0,0,1],[0.91421356"));

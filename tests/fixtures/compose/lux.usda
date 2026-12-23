@@ -1,0 +1,80 @@
+#usda 1.0
+(
+    doc = "UsdLux light linking, light lists and UsdPhysics collision groups (docs/lights-physics.md)."
+)
+
+def Xform "World" (
+    kind = "group"
+    prepend apiSchemas = ["LightListAPI"]
+)
+{
+    rel lightList = [</World/Set/Key>]
+    token lightList:cacheBehavior = "consumeAndContinue"
+
+    def SphereLight "Key" (
+        prepend apiSchemas = ["CollectionAPI:lightLink", "CollectionAPI:shadowLink"]
+    )
+    {
+        rel collection:lightLink:includes = [</World/Set>]
+        rel collection:lightLink:excludes = [</World/Set/Cup>]
+        bool collection:shadowLink:includeRoot = false
+        rel collection:shadowLink:includes = [</World/Set/Table>]
+        rel light:filters = [</World/Blocker>]
+    }
+
+    def LightFilter "Blocker"
+    {
+    }
+
+    def Xform "Set" (
+        kind = "assembly"
+    )
+    {
+        def DistantLight "Sun"
+        {
+        }
+
+        def Mesh "Table"
+        {
+        }
+
+        def Mesh "Cup"
+        {
+        }
+
+        def Xform "Lamp" (
+            prepend apiSchemas = ["LightAPI"]
+        )
+        {
+        }
+    }
+}
+
+def Scope "Physics"
+{
+    def PhysicsCollisionGroup "Props"
+    {
+        rel physics:filteredGroups = [</Physics/Floor>]
+    }
+
+    def PhysicsCollisionGroup "Floor"
+    {
+    }
+
+    def PhysicsCollisionGroup "Ghosts"
+    {
+        rel physics:filteredGroups = []
+        bool physics:invertFilteredGroups = true
+    }
+
+    def PhysicsCollisionGroup "Debris"
+    {
+        string physics:mergeGroup = "loose"
+    }
+
+    def PhysicsCollisionGroup "Dust"
+    {
+        rel physics:filteredGroups = [</Physics/Dust>]
+        string physics:mergeGroup = "loose"
+    }
+}
