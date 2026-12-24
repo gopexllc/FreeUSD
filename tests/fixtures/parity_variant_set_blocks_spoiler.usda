@@ -1,0 +1,17 @@
+#usda 1.0
+(
+    defaultPrim = "Spoiler"
+)
+
+def Xform "Spoiler"
+{
+    double downforce = 7.0
+
+    def Scope "Wing"
+    {
+        def Scope "Flap"
+        {
+            double angle = 12.0
+        }
+    }
+}

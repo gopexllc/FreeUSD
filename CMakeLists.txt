@@ -57,6 +57,11 @@ if(FREEUSD_BUILD_TESTS)
   add_executable(freeusd_stage_open_file_test tests/stage_open_file_test.cpp)
   target_link_libraries(freeusd_stage_open_file_test PRIVATE freeusd::usd)
 
+  add_executable(freeusd_usda_variant_blocks_test tests/usda_variant_blocks_test.cpp)
+  target_link_libraries(freeusd_usda_variant_blocks_test PRIVATE freeusd::io freeusd::usd)
+  target_compile_definitions(
+    freeusd_usda_variant_blocks_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+
   add_executable(freeusd_parity_fixtures_test tests/parity_fixtures_test.cpp)
   target_link_libraries(freeusd_parity_fixtures_test PRIVATE freeusd::usd freeusd::usdUtils freeusd::usdGeom freeusd::usdSkel
                                                                  freeusd::usdShade freeusd::usdLux freeusd::usdPhysics
@@ -291,6 +296,7 @@ if(FREEUSD_BUILD_TESTS)
   add_test(NAME freeusd_pcp_compose_test COMMAND freeusd_pcp_compose_test)
   add_test(NAME freeusd_stage_compose_test COMMAND freeusd_stage_compose_test)
   add_test(NAME freeusd_stage_open_file_test COMMAND freeusd_stage_open_file_test)
+  add_test(NAME freeusd_usda_variant_blocks_test COMMAND freeusd_usda_variant_blocks_test)
   add_test(NAME freeusd_parity_fixtures_test COMMAND freeusd_parity_fixtures_test)
   add_test(NAME freeusd_usdc_fields_test COMMAND freeusd_usdc_fields_test)
   add_test(NAME freeusd_usdc_specs_test COMMAND freeusd_usdc_specs_test)
