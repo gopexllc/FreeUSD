@@ -4,8 +4,9 @@
 
 ## What Is Supported
 
-- Reading crate versions 0.7.0 through 0.12.0.
-- Writing the lowest version that can hold the document: 0.8.0, raised to 0.9.0 for `timecode`, 0.10.0 for `pathExpression`, 0.11.0 for relocates, 0.12.0 for splines, 0.13.0 for splines with tangent algorithms and 0.15.0 for `timecode` splines. Files up to 0.15.0 are read.
+- Reading crate versions 0.4.0 through 0.15.0, the same range OpenUSD 26.11 opens (it refuses anything older than 0.4.0). Before 0.7.0 array sizes are 32 bit, before 0.5.0 a 32 bit rank of 1 precedes each array size, compressed integer arrays start at 0.5.0, compressed floating point arrays at 0.6.0, and before 0.8.0 a payload is a plain value with no layer offset.
+- Writing the lowest version that can hold the document: 0.8.0 by default (what OpenUSD writes), raised to 0.9.0 for `timecode`, 0.10.0 for `pathExpression`, 0.11.0 for relocates, 0.12.0 for splines, 0.13.0 for splines with tangent algorithms and 0.15.0 for `timecode` splines.
+- Writing older versions for older readers: `WriteOptions::version` (from 0.4.0 up; `freeusd_usdcdump --write-version 0.4.0`, `freeusd_layer_convert_file_with_crate_version_utf8` and the bindings below) is the starting point, raised to 0.8.0 for payload layer offsets or payload list ops that are more than one explicit payload, and further as listed above. This plays the part of OpenUSD's `USD_WRITE_NEW_USDC_FILES_AS_VERSION` setting.
 - All sections: `TOKENS`, `STRINGS`, `FIELDS`, `FIELDSETS`, `PATHS`, `SPECS`.
 - LZ4 block compression and the crate integer compression scheme, both written from public descriptions.
 - Every value type in the specification's type table, including inlined values, compressed integer arrays, integral and lookup-table floating point arrays, dictionaries, all list op types, references and payloads, time samples, value blocks, unregistered values, relocates and path expressions.
@@ -24,7 +25,17 @@ for (const auto& spec : doc.specs) { /* spec.path, spec.form, spec.fields */ }
 freeusd::usdc::WriteCrateFile(doc, "copy.usdc", &err);
 ```
 
-`freeusd_usdcdump` prints a document (`--json` for machine-readable output, `--rewrite in out` to decode and re-encode, `--usda file` to convert to USDA text).
+`freeusd_usdcdump` prints a document (`--json` for machine-readable output, `--rewrite in out` to decode and re-encode, `--usda file` to convert to USDA text, `--from-usda in out` to write a crate from text, `--write-version X` before either write option to pick the crate version).
+
+From other languages, layers convert between `.usda`, `.usdc` and `.usdz` input and `.usda` or `.usdc` output, and the version of a crate file can be read:
+
+| Language | Convert (optionally at a crate version) | Crate version of a file |
+| --- | --- | --- |
+| C | `freeusd_layer_convert_file_utf8`, `freeusd_layer_convert_file_with_crate_version_utf8` | `freeusd_usdc_file_version_utf8` |
+| Python | `freeusd.compose.convert_layer_file(in, out, crate_version="")` | `freeusd.compose.usdc_file_version` |
+| Go | `ConvertLayerFile`, `ConvertLayerFileAtCrateVersion` | `UsdcFileVersion` |
+| Rust | `convert_layer_file`, `convert_layer_file_at_crate_version` | `usdc_file_version` |
+| D | `convertLayerFile(in, out, crateVersion = "")` | `usdcFileVersion` |
 
 ## Opening `.usdc` Scenes
 
@@ -50,12 +61,13 @@ The specification text leaves some details open, and in a few places files writt
 
 - `tests/usdc_crate_test.cpp` (ctest `freeusd_usdc_crate_test`): LZ4 and integer codec round trips (including the specification's integer example), a document covering every value type written and read back, byte-stable output against `tests/fixtures/parity_crate_all_types.usdc`, and truncation and corruption robustness. Regenerate the fixture with `FREEUSD_REGENERATE_FIXTURES=1` after an intended writer change.
 - `tests/usdc_stage_test.cpp` (ctest `freeusd_usdc_stage_test`): opens `parity_crate_scene.usdc` (with the crate sublayer `parity_crate_scene_sub.usdc`) through `usd::Stage` and checks default prim, sublayer stacking and strength, time-sample interpolation, relationships and `usdGeom::Mesh` points.
+- `tests/usdc_crate_test.cpp` also writes the all-types document (without the values that need newer versions) at 0.4.0 to 0.8.0 and reads it back.
+- `scripts/usdc_random_openusd_conformance.py` (optional, not run in CI): random layers covering every value type, short and long arrays (so every compression path is used), time samples, dictionaries, list ops, references and payloads, variants and metadata, at a crate version picked from 0.4.0 to 0.13.0. OpenUSD writes the file and FreeUSD must read it exactly; FreeUSD rewrites OpenUSD's file and writes the text at that version, and OpenUSD must read both back exactly. Last run: 560 of 560 seeds match OpenUSD 26.11. For 34 of them OpenUSD could not read back the file it had written itself (asked for an old version, it raises the version part way through writing, and arrays written before the raise keep the older layout), so only FreeUSD's own write was compared there. FreeUSD picks the version before writing anything, so its files do not have this problem.
 - `scripts/usdc_openusd_conformance.py` (optional, not run in CI): uses the `usd-core` package as an external program to author files that FreeUSD must decode field for field, to read FreeUSD-written files back, and to parse FreeUSD's USDA conversion. Last run: OpenUSD 26.11, all cases pass all three checks.
 - The reader was fuzzed with mutated files under AddressSanitizer and UndefinedBehaviorSanitizer without findings. Untrusted counts are bounded by `ReadLimits` and by the bytes actually present.
 
 ## Not Yet Done
 
-- Writing `sdf::Layer` / `usd::Stage` content to `.usdc` (the writer takes a `CrateDocument`; a layer-to-document bridge is next).
-- A direct crate-to-layer path without the USDA text step, for large scenes.
-- C ABI and language bindings for `freeusd::usdc`.
+- A direct crate-to-layer path for `sdf::Layer` / `usd::Stage` without the USDA text step (the composition engine already reads crate documents directly).
 - Big-endian hosts (the reader assumes a little-endian host, like all common targets today).
+- Compressed buffers larger than one LZ4 block (over about 2 GB of one table or array); none have been observed.

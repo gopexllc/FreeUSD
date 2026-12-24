@@ -45,12 +45,12 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | USDA | Full grammar import into the layer document model (all metadata, list ops, references with parameters, variants, relocates, reorder statements, relative paths) and export back, lossless with USDC | implemented (see [usda-import.md](usda-import.md)), including splines ([splines.md](splines.md)) |
 | USDA | `sdf::Layer` / `usd::Stage` load through the new importer instead of the legacy subset parser | missing |
 | USDA | Legacy subset parser gaps (reference parameters, variant-path targets, `quath` tuples, prims nested in variants) | resolved by the importer; closes when `sdf::Layer` switches to it |
-| USDC | Bootstrap and TOC as specified (version handling, section table) | implemented |
+| USDC | Bootstrap and TOC as specified (version handling, section table) | implemented; reads crate 0.4.0 to 0.15.0 like OpenUSD and writes 0.4.0 to 0.15.0 on request ([usdc-crate.md](usdc-crate.md)) |
 | USDC | Spec-conformant `TOKENS` / `STRINGS` / `FIELDS` / `FIELDSETS` / `PATHS` / `SPECS` encodings, including integer and LZ4 compression | implemented |
 | USDC | Value representation: inlined values, arrays, compressed arrays, dictionaries, list ops, time samples | implemented, including spline blobs (see [splines.md](splines.md)) |
 | USDC | Crate writer with byte-stable output | implemented |
 | USDC | Open `.usdc` through `sdf::Layer` / `usd::Stage` | implemented |
-| USDC | USDA to USDC and back, lossless (`freeusd_usdcdump --from-usda` / `--usda`), checked against OpenUSD on 40 fixtures | implemented |
+| USDC | USDA to USDC and back, lossless (`freeusd_usdcdump --from-usda` / `--usda`), checked against OpenUSD on 40 fixtures and 560 random layers at every crate version from 0.4.0 to 0.13.0 | implemented |
 | USDC | Save `sdf::Layer` edits as `.usdc` | implemented for standard USDA layers (see [usdz-package.md](usdz-package.md)) |
 | USDZ | Package read (zip layout, alignment, first-layer rule) and write; open `.usdz` through `usd::Stage` | implemented (see [usdz-package.md](usdz-package.md)) |
 | USDZ | Package-relative asset paths (`pkg.usdz[inner/file]`), nested packages, through the resolver and composition | implemented (see [usdz-package.md](usdz-package.md)) |

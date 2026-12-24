@@ -33,14 +33,36 @@ void raise(CrateVersion* v, std::uint8_t minor) {
 }
 
 void scan_version(const Value& v, CrateVersion* out);
+bool PlainPayloadListOp(const Value& v);
 
 void scan_dict(const Dictionary* d, CrateVersion* out) {
   if (!d) return;
   for (const auto& x : d->values) scan_version(x, out);
 }
 
+// An explicit payload list op of one payload without a layer offset: before 0.8.0 it is written
+// as a plain payload value, which readers turn back into that list op.
+bool PlainPayloadListOp(const Value& v) {
+  if (v.type != ValueType::PayloadListOp || !v.list_op) return false;
+  const ListOp& op = *v.list_op;
+  if (op.header != (ListOp::kMakeExplicit | ListOp::kHasExplicitItems) || op.explicit_items.references.size() != 1) {
+    return false;
+  }
+  // Old payload values always name a layer: an internal payload (no asset path) needs 0.8.0.
+  const auto& r = op.explicit_items.references[0];
+  return !r.asset_path.empty() && r.layer_offset.offset == 0 && r.layer_offset.scale == 1;
+}
+
 void scan_version(const Value& v, CrateVersion* out) {
   switch (v.type) {
+    case ValueType::PayloadListOp:
+      if (!PlainPayloadListOp(v)) raise(out, 8);
+      break;
+    case ValueType::Payload:
+      for (const auto& r : v.references) {
+        if (r.asset_path.empty() || r.layer_offset.offset != 0 || r.layer_offset.scale != 1) raise(out, 8);
+      }
+      break;
     case ValueType::TimeCode: raise(out, 9); break;
     case ValueType::PathExpression: raise(out, 10); break;
     case ValueType::Relocates: raise(out, 11); break;
@@ -167,7 +189,11 @@ class Writer {
 
   bool Run(std::vector<std::uint8_t>* out, std::string* err) {
     err_ = err;
-    version_ = RequiredWriteVersion(doc_);
+    if (version_less(opts_.version, kMinWriteVersion) || version_less(CrateVersion{0, 15, 0}, opts_.version)) {
+      return Bad("crate version " + std::to_string(opts_.version.major) + "." + std::to_string(opts_.version.minor) + "." +
+                 std::to_string(opts_.version.patch) + " cannot be written (0.4.0 to 0.15.0)");
+    }
+    version_ = RequiredWriteVersion(doc_, opts_.version);
     Token(";-)");  // index 0 is reserved (element token indices must be non-zero)
     out_.assign(kBootstrapSize, 0);
     std::memcpy(out_.data(), "PXR-USDC", 8);
@@ -600,13 +626,22 @@ class Writer {
     }
     Align(8);
     const std::uint64_t pos = out_.size();
-    U64(n);
+    if (version_less(version_, CrateVersion{0, 7, 0})) {
+      // Before 0.7.0 sizes are 32 bit; before 0.5.0 a rank of 1 precedes them.
+      if (n > UINT32_MAX) return Bad("array too large for crate versions before 0.7.0");
+      if (version_less(version_, CrateVersion{0, 5, 0})) U32(1);
+      U32(static_cast<std::uint32_t>(n));
+    } else {
+      U64(n);
+    }
     const std::size_t w = ElementWidth(t);
     // Readers treat arrays of fewer than 16 elements as uncompressed whatever the flag says
     // (OpenUSD does), so only larger arrays are compressed.
     (void)w;
     const bool big = n >= kMinCompressedArraySize;
-    if (opts_.compress_arrays && big) {
+    const bool ints_ok = !version_less(version_, CrateVersion{0, 5, 0});
+    const bool reals_ok = !version_less(version_, CrateVersion{0, 6, 0});
+    if (opts_.compress_arrays && big && ints_ok) {
       if (t == ValueType::Int || t == ValueType::UInt) {
         CompressedInts(v.ints, 4);
         *rep = Rep(t, pos, true, false, true);
@@ -623,7 +658,7 @@ class Writer {
         *rep = Rep(t, pos, true, false, true);
         return true;
       }
-      if (t == ValueType::Half || t == ValueType::Float || t == ValueType::Double) {
+      if (reals_ok && (t == ValueType::Half || t == ValueType::Float || t == ValueType::Double)) {
         bool integral = true;
         for (double d : v.reals) {
           if (!(std::floor(d) == d && d >= INT32_MIN && d <= INT32_MAX) || (d == 0 && std::signbit(d))) {
@@ -694,6 +729,8 @@ class Writer {
     const std::int64_t p = PathIndex(r.prim_path);
     if (p < 0) return Bad("invalid reference prim path '" + r.prim_path + "'");
     U32(static_cast<std::uint32_t>(p));
+    // Payloads only carry a layer offset from 0.8.0 on.
+    if (!with_custom_data && version_less(version_, CrateVersion{0, 8, 0})) return true;
     F64(r.layer_offset.offset);
     F64(r.layer_offset.scale);
     if (with_custom_data) return WriteDictionary(r.custom_data.get());
@@ -803,6 +840,12 @@ class Writer {
       if (!WriteElements(v, 0, 1)) return false;
       *rep = Rep(v.type, pos, false, false, false);
       return true;
+    }
+    if (version_less(version_, CrateVersion{0, 8, 0}) && PlainPayloadListOp(v)) {
+      Value p;
+      p.type = ValueType::Payload;
+      p.references = v.list_op->explicit_items.references;
+      return Encode(p, rep);
     }
     switch (v.type) {
       case ValueType::ValueBlock:
@@ -972,12 +1015,33 @@ class Writer {
 
 }  // namespace
 
-CrateVersion RequiredWriteVersion(const CrateDocument& doc) {
-  CrateVersion v{0, 8, 0};
+CrateVersion RequiredWriteVersion(const CrateDocument& doc, CrateVersion floor) {
+  CrateVersion v = version_less(floor, kMinWriteVersion) ? kMinWriteVersion : floor;
   for (const auto& spec : doc.specs) {
     for (const auto& f : spec.fields) scan_version(f.value, &v);
   }
   return v;
+}
+
+bool ParseCrateVersion(const std::string& text, CrateVersion* out) {
+  unsigned v[3] = {0, 0, 0};
+  int part = 0;
+  bool digit = false;
+  for (char c : text) {
+    if (c >= '0' && c <= '9') {
+      v[part] = v[part] * 10 + static_cast<unsigned>(c - '0');
+      if (v[part] > 255) return false;
+      digit = true;
+    } else if (c == '.' && digit && part < 2) {
+      ++part;
+      digit = false;
+    } else {
+      return false;
+    }
+  }
+  if (!digit || part < 1) return false;
+  *out = CrateVersion{static_cast<std::uint8_t>(v[0]), static_cast<std::uint8_t>(v[1]), static_cast<std::uint8_t>(v[2])};
+  return true;
 }
 
 bool WriteCrate(const CrateDocument& doc, std::vector<std::uint8_t>* out, std::string* err_out,

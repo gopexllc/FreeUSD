@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from freeusd.compose import SCHEMA_REGISTRY_VERSION, ComposedStage, convert_layer_file, schema_registry
+from freeusd.compose import SCHEMA_REGISTRY_VERSION, ComposedStage, convert_layer_file, schema_registry, usdc_file_version
 
 FIXTURES = Path(__file__).resolve().parent.parent / "fixtures" / "compose"
 
@@ -34,6 +34,13 @@ def test_queries_and_conversion(tmp_path: Path) -> None:
     assert back.read_text(encoding="utf-8").startswith("#usda 1.0")
     with pytest.raises(ValueError):
         convert_layer_file(str(root), str(tmp_path / "x.txt"))
+    old = tmp_path / "old.usdc"
+    convert_layer_file(str(root), str(old), "0.4.0")
+    assert usdc_file_version(str(old)) == "0.4.0"
+    assert usdc_file_version(str(usdc)) == "0.8.0"
+    assert usdc_file_version(str(back)) is None
+    with pytest.raises(RuntimeError):
+        convert_layer_file(str(root), str(old), "0.3.0")
 
 
 def test_schema_snapshot_and_queries() -> None:

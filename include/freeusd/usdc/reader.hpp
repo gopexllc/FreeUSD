@@ -24,7 +24,7 @@ struct CrateVersion {
 };
 
 /// Oldest and newest crate versions this reader accepts.
-constexpr CrateVersion kMinReadVersion{0, 7, 0};
+constexpr CrateVersion kMinReadVersion{0, 4, 0};
 constexpr CrateVersion kMaxReadVersion{0, 15, 0};
 
 struct Field {

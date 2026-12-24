@@ -92,6 +92,10 @@ def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
     ok = sum(1 for c in cases if all(x == "OK" for x in c))
     rows.append(("USDC read/write/USDA vs OpenUSD", f"{ok}/{len(cases)} cases"))
     rows.append(("USDA corpus vs OpenUSD", last_match(r"^corpus: (.*)$", out) or "did not finish"))
+    _, out = run([oracle, "-I", "scripts/usdc_random_openusd_conformance.py", os.path.join(src, "freeusd_usdcdump"),
+                  "--seeds", "200"], timeout=7200)
+    rows.append(("Random USDC layers, crate 0.4.0 to 0.13.0, both directions",
+                 last_match(r"^usdc random: (.*)$", out) or "did not finish"))
 
     dump = os.path.join(src, "freeusd_composedump")
     _, out = run([oracle, "-I", "scripts/compose_openusd_conformance.py", dump, "--fixtures", "tests/fixtures/compose"])
