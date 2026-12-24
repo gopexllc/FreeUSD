@@ -464,12 +464,40 @@ bool variant_payload_stays_within_wrapper(std::string_view body) {
   return depth == 1;
 }
 
-std::shared_ptr<freeusd::usd::Stage> build_variant_stage_from_payload(const std::string& payload_body) {
-  if (!variant_payload_stays_within_wrapper(payload_body)) {
+/// Splits a payload into its leading `(...)` variant metadata (may be empty) and its body.
+std::pair<std::string_view, std::string_view> split_variant_payload(std::string_view payload) {
+  if (payload.empty() || payload.front() != '(') {
+    return {std::string_view{}, payload};
+  }
+  int depth = 0;
+  char quote = 0;
+  for (std::size_t i = 0; i < payload.size(); ++i) {
+    const char c = payload[i];
+    if (quote) {
+      if (c == quote && payload[i - 1] != '\\') {
+        quote = 0;
+      }
+    } else if (c == '"' || c == '\'') {
+      quote = c;
+    } else if (c == '(') {
+      ++depth;
+    } else if (c == ')' && --depth == 0) {
+      return {payload.substr(0, i + 1), payload.substr(i + 1)};
+    }
+  }
+  return {std::string_view{}, payload};
+}
+
+/// \p source_layer owns the variant; asset paths inside the payload resolve relative to it.
+std::shared_ptr<freeusd::usd::Stage> build_variant_stage_from_payload(const freeusd::sdf::Layer& source_layer,
+                                                                      const std::string& payload) {
+  const auto [metadata, body] = split_variant_payload(payload);
+  if (!variant_payload_stays_within_wrapper(body)) {
     return {};
   }
-  auto layer = freeusd::sdf::Layer::NewAnonymous("__variant__.usda");
-  const std::string wrapped = "#usda 1.0\n(\n)\ndef Scope \"__VariantRoot\"\n{\n" + payload_body + "\n}\n";
+  auto layer = freeusd::sdf::Layer::NewAnonymous(source_layer.GetIdentifier());
+  std::string wrapped = "#usda 1.0\n(\n)\ndef Scope \"__VariantRoot\"\n";
+  wrapped.append(metadata).append("\n{\n").append(body).append("\n}\n");
   const auto parsed = freeusd::io::usda::LoadFromString(wrapped, layer);
   if (!parsed.ok) {
     return {};
@@ -839,7 +867,7 @@ bool Stage::ReadFieldAtEvaluatedTime(const freeusd::sdf::Path& prim_path, const 
             if (!layer->GetPrimVariantPayload(ancestor, set_name, selected, &payload_body)) {
               continue;
             }
-            std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(payload_body);
+            std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(*layer, payload_body);
             if (!variant_stage || !map_subtree_query_path(arc_query, ancestor, variant_root, &mapped_query)) {
               continue;
             }
@@ -971,7 +999,7 @@ bool Stage::PrimPathInUse(const freeusd::sdf::Path& path) const {
             !map_subtree_query_path(authored, ancestor, variant_root, &mapped_query)) {
           continue;
         }
-        std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(payload_body);
+        std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(*layer, payload_body);
         if (variant_stage && variant_stage->PrimPathInUse(mapped_query)) {
           return true;
         }
@@ -1051,7 +1079,7 @@ bool Stage::ReadRelationship(const freeusd::sdf::Path& prim_path, const freeusd:
             !map_subtree_query_path(authored, ancestor, variant_root, &mapped_query)) {
           continue;
         }
-        std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(payload_body);
+        std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(*layer, payload_body);
         if (!variant_stage) {
           continue;
         }
@@ -1638,7 +1666,7 @@ std::vector<std::string> Stage::ListComposedFieldNames(const freeusd::sdf::Path&
             !map_subtree_query_path(authored, ancestor, variant_root, &mapped_query)) {
           continue;
         }
-        std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(payload_body);
+        std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(*layer, payload_body);
         if (!variant_stage) {
           continue;
         }
@@ -1731,11 +1759,10 @@ std::vector<freeusd::sdf::Path> Stage::ListComposedPrimPaths() const {
   }
   const std::function<void(const freeusd::sdf::Path&)> descend = [&](const freeusd::sdf::Path& parent) {
     for (const Prim& child : GetChildren(parent)) {
-      const std::string key = child.GetPath().GetString();
-      if (!seen.insert(key).second) {
-        continue;
+      // Prims authored in a layer are listed already, but arcs and variants can still add children below them.
+      if (seen.insert(child.GetPath().GetString()).second) {
+        out.push_back(child.GetPath());
       }
-      out.push_back(child.GetPath());
       descend(child.GetPath());
     }
   };
@@ -2010,13 +2037,13 @@ std::vector<Prim> Stage::GetChildren(const freeusd::sdf::Path& primPath) const {
               !map_subtree_query_path(authored_parent, ancestor, variant_root, &mapped_parent)) {
             continue;
           }
-          std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(payload_body);
+          std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(*layer, payload_body);
           if (!variant_stage) {
             continue;
           }
           for (const Prim& child : variant_stage->GetChildren(mapped_parent)) {
             freeusd::sdf::Path mapped_back;
-            if (map_subtree_query_path(child.GetPath(), mapped_parent, ancestor, &mapped_back)) {
+            if (map_subtree_query_path(child.GetPath(), mapped_parent, authored_parent, &mapped_back)) {
               add_child(map_authored_to_composed_path(compose_, mapped_back));
             }
           }
@@ -2027,9 +2054,17 @@ std::vector<Prim> Stage::GetChildren(const freeusd::sdf::Path& primPath) const {
             if (!target_stage || !map_subtree_query_path(authored_parent, ancestor, reference_target_root(*target_stage, ref), &mapped_parent)) {
               continue;
             }
+            // Every reference opens its own stage, so a file that references itself is caught here by layer and path.
+            static thread_local std::unordered_set<std::string> active_targets;
+            const std::string target_key =
+                target_stage->compose_.front()->GetIdentifier() + "|" + mapped_parent.GetString();
+            if (!active_targets.insert(target_key).second) {
+              continue;
+            }
+            ActiveQueryGuard target_guard{&active_targets, target_key};
             for (const Prim& child : target_stage->GetChildren(mapped_parent)) {
               freeusd::sdf::Path mapped_back;
-              if (map_subtree_query_path(child.GetPath(), mapped_parent, ancestor, &mapped_back)) {
+              if (map_subtree_query_path(child.GetPath(), mapped_parent, authored_parent, &mapped_back)) {
                 add_child(map_authored_to_composed_path(compose_, mapped_back));
               }
             }
@@ -2039,6 +2074,10 @@ std::vector<Prim> Stage::GetChildren(const freeusd::sdf::Path& primPath) const {
         pull_reference_children(layer->ListPrimPayloads(ancestor));
         const auto pull_internal_children = [&](const std::vector<freeusd::sdf::Path>& targets) {
           for (const freeusd::sdf::Path& target_root : targets) {
+            freeusd::sdf::Path unused;
+            if (map_subtree_query_path(target_root, ancestor, ancestor, &unused)) {
+              continue;  // a prim that inherits from itself or its own descendant would nest forever
+            }
             if (!map_subtree_query_path(authored_parent, ancestor, target_root, &mapped_parent)) {
               continue;
             }

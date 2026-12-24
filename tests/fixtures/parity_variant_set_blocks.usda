@@ -1,0 +1,82 @@
+#usda 1.0
+(
+    defaultPrim = "Car"
+)
+
+def Xform "Car" (
+    prepend variantSets = ["paint", "trim"]
+    variants = {
+        string paint = "red"
+        string trim = "sport"
+    }
+)
+{
+    def Mesh "Body"
+    {
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1)] (
+            interpolation = "faceVarying"
+            customData = {
+                string note = "brace { and paren ) in a string"
+            }
+        )
+        rel material:binding = </Car/Looks/Paint> (
+            bindMaterialAs = "weakerThanDescendants"
+        )
+    }
+
+    def Scope "Looks"
+    {
+        def Material "Paint"
+        {
+            token outputs:surface
+
+            def Shader "Surface"
+            {
+                double roughness = 0.5
+            }
+        }
+    }
+
+    variantSet "paint" = {
+        "red" {
+            over "Looks"
+            {
+                over "Paint"
+                {
+                    over "Surface"
+                    {
+                        double hue = 1.0
+                        double roughness = 0.9
+                    }
+
+                    def Shader "Flakes" # exists only in this variant
+                    {
+                        double density = 3.0
+                    }
+                }
+            }
+        }
+        "blue-2" {
+            over "Looks"
+            {
+                over "Paint"
+                {
+                    over "Surface"
+                    {
+                        double hue = 2.0
+                    }
+                }
+            }
+        }
+    }
+
+    variantSet "trim" = {
+        "base" {
+        }
+        "sport" (
+            prepend references = @./parity_variant_set_blocks_spoiler.usda@</Spoiler>
+        ) {
+            double rideHeight = 0.1
+        }
+    }
+}

@@ -1871,8 +1871,15 @@ bool apply_prim_variant_selection_from_dictionary(const std::shared_ptr<freeusd:
   if (dict_inner.empty()) {
     return true;
   }
+  // Standard USDA puts one entry per line; the older shorthand separates entries with commas.
+  std::vector<std::string_view> line_chunks;
+  split_metadata_blob_entries(dict_inner, &line_chunks);
   std::vector<std::string_view> chunks;
-  split_custom_data_dictionary_entries(dict_inner, &chunks);
+  for (std::string_view line_chunk : line_chunks) {
+    std::vector<std::string_view> parts;
+    split_custom_data_dictionary_entries(line_chunk, &parts);
+    chunks.insert(chunks.end(), parts.begin(), parts.end());
+  }
   for (std::string_view piece : chunks) {
     piece = trim(piece);
     if (piece.empty()) {
@@ -1977,6 +1984,147 @@ bool apply_prim_variant_sets_from_dictionary(const std::shared_ptr<freeusd::sdf:
     }
     layer->SetPrimVariantSetVariants(prim, set_name, std::move(variant_names));
   }
+  return true;
+}
+
+/// Matching ')' for the '(' at \p open, ignoring parentheses inside strings.
+std::optional<std::size_t> closing_paren_index(std::string_view s, std::size_t open) {
+  int depth = 0;
+  bool dq = false;
+  bool sq = false;
+  for (std::size_t i = open; i < s.size(); ++i) {
+    const char c = s[i];
+    if (!sq && c == '"' && (i == 0 || s[i - 1] != '\\')) {
+      dq = !dq;
+    } else if (!dq && c == '\'' && (i == 0 || s[i - 1] != '\\')) {
+      sq = !sq;
+    } else if (!dq && !sq && c == '(') {
+      ++depth;
+    } else if (!dq && !sq && c == ')' && --depth == 0) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+/// True for the first line of a `variantSet "name" = {` statement.
+bool is_variant_set_line(std::string_view s) {
+  static constexpr std::string_view kKeyword = "variantSet";
+  if (!sv_starts_with(s, kKeyword)) {
+    return false;
+  }
+  s = trim(s.substr(kKeyword.size()));
+  return !s.empty() && (s.front() == '"' || s.front() == '\'');
+}
+
+/// Parse a `variantSet "name" = { "variant" (metadata) { body } ... }` statement that starts on \p line_idx.
+/// Bodies may hold nested prims; each is kept as text and composed when its variant is selected. Variant metadata is
+/// kept in front of the body as `(...)`. On success \p end_line is the line holding the block's closing brace.
+bool parse_variant_set_block(const std::vector<std::string>& lines, std::size_t line_idx,
+                             const std::shared_ptr<freeusd::sdf::Layer>& layer, const freeusd::sdf::Path& prim,
+                             ParseResult* err, std::size_t* end_line) {
+  std::string text;
+  int depth = 0;
+  bool opened = false;
+  bool closed = false;
+  std::size_t li = line_idx;
+  for (; li < lines.size() && !closed; ++li) {
+    const std::string line = strip_comment_keep_strings(lines[li]);
+    bool dq = false;
+    bool sq = false;
+    for (std::size_t i = 0; i < line.size(); ++i) {
+      const char c = line[i];
+      if (closed) {
+        if (!std::isspace(static_cast<unsigned char>(c))) {
+          set_err(err, li + 1, "unexpected tokens after variantSet block");
+          return false;
+        }
+        continue;
+      }
+      if (!sq && c == '"' && (i == 0 || line[i - 1] != '\\')) {
+        dq = !dq;
+      } else if (!dq && c == '\'' && (i == 0 || line[i - 1] != '\\')) {
+        sq = !sq;
+      } else if (!dq && !sq && c == '{') {
+        ++depth;
+        opened = true;
+      } else if (!dq && !sq && c == '}') {
+        --depth;
+        closed = opened && depth == 0;
+      }
+      text.push_back(c);
+    }
+    text.push_back('\n');
+  }
+  if (!closed) {
+    set_err(err, line_idx + 1, "unclosed variantSet block");
+    return false;
+  }
+  *end_line = li - 1;
+
+  const std::string_view sv = text;
+  const auto line_at = [&](std::size_t pos) {
+    return line_idx + 1 + static_cast<std::size_t>(std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(pos), '\n'));
+  };
+  const auto skip_space = [&](std::size_t* pos) {
+    while (*pos < sv.size() && std::isspace(static_cast<unsigned char>(sv[*pos]))) {
+      ++*pos;
+    }
+  };
+
+  std::size_t pos = sv.find("variantSet") + std::string_view{"variantSet"}.size();
+  std::string set_name;
+  if (!read_quoted_name(sv, &pos, &set_name) || set_name.empty()) {
+    set_err(err, line_idx + 1, "variantSet requires a quoted name");
+    return false;
+  }
+  skip_space(&pos);
+  if (pos >= sv.size() || sv[pos] != '=') {
+    set_err(err, line_at(pos), "expected '=' after variantSet name");
+    return false;
+  }
+  ++pos;
+  skip_space(&pos);
+  const std::optional<std::size_t> set_close = outer_closing_brace_index(sv, pos);
+  if (!set_close.has_value()) {
+    set_err(err, line_at(pos), "variantSet requires a {...} block");
+    return false;
+  }
+  ++pos;
+
+  std::vector<std::string> variant_names;
+  for (skip_space(&pos); pos < *set_close; skip_space(&pos)) {
+    const std::size_t entry = pos;
+    std::string variant;
+    if (!read_quoted_name(sv, &pos, &variant) || variant.empty()) {
+      set_err(err, line_at(entry), "expected a quoted variant name in variantSet block");
+      return false;
+    }
+    skip_space(&pos);
+    std::string payload;
+    if (sv[pos] == '(') {
+      const std::optional<std::size_t> meta_close = closing_paren_index(sv, pos);
+      if (!meta_close.has_value() || *meta_close >= *set_close) {
+        set_err(err, line_at(pos), "unclosed '(' in variant metadata");
+        return false;
+      }
+      if (!trim(sv.substr(pos + 1, *meta_close - pos - 1)).empty()) {
+        payload = std::string{sv.substr(pos, *meta_close - pos + 1)} + "\n";
+      }
+      pos = *meta_close + 1;
+      skip_space(&pos);
+    }
+    const std::optional<std::size_t> body_close = outer_closing_brace_index(sv, pos);
+    if (!body_close.has_value() || *body_close >= *set_close) {
+      set_err(err, line_at(pos), "variant requires a {...} block");
+      return false;
+    }
+    payload += trim(sv.substr(pos + 1, *body_close - pos - 1));
+    pos = *body_close + 1;
+    layer->SetPrimVariantPayload(prim, set_name, variant, std::move(payload));
+    variant_names.push_back(std::move(variant));
+  }
+  layer->SetPrimVariantSetVariants(prim, set_name, std::move(variant_names));
   return true;
 }
 
@@ -2551,7 +2699,7 @@ void apply_prim_metadata_blob(const std::string& blob,
       if (!apply_prim_custom_data_from_dictionary(layer, prim, inner_dict, err, anchor_line)) {
         return;
       }
-    } else if (key_full == "variantselection") {
+    } else if (key_full == "variantselection" || key_full == "variants") {
       std::string_view rv = trim(rhs);
       const std::size_t open_brace = rv.find('{');
       if (open_brace == std::string_view::npos) {
@@ -2571,8 +2719,8 @@ void apply_prim_metadata_blob(const std::string& blob,
       std::string_view rv = trim(rhs);
       const std::size_t open_brace = rv.find('{');
       if (open_brace == std::string_view::npos) {
-        set_err(err, anchor_line, "variantSets requires a {...} dictionary");
-        return;
+        // Standard name list (`variantSets = "look"`); the names come from the variantSet blocks in the prim body.
+        continue;
       }
       const std::optional<std::size_t> close = outer_closing_brace_index(rv, open_brace);
       if (!close.has_value()) {
@@ -2882,11 +3030,30 @@ ParseResult LoadFromString(std::string_view text, const std::shared_ptr<freeusd:
       return r;
     }
 
+    if (is_variant_set_line(s)) {
+      std::size_t block_end = li;
+      if (!parse_variant_set_block(lines, li, layer, stack.back(), &r, &block_end)) {
+        return r;
+      }
+      li = block_end;
+      continue;
+    }
+
     /* Some exporters attach property metadata after the value, for example
      * `float3[] primvars:normals = [...] ( interpolation = "vertex" )`.
      * The mesh importer already derives interpolation from array cardinality;
      * accept and ignore this metadata block instead of treating it as a new
      * typed attribute. */
+    if (const std::string_view head = trim(s.substr(0, s.size() - 1));
+        s.back() == '(' && !head.empty() && head.back() != '=') {
+      const ParenConsumeResult pc = consume_paren_block(lines, li, raw.rfind('('), &r, line_no);
+      if (!pc.ok) {
+        return r;
+      }
+      raw.erase(raw.rfind('('));
+      s = trim(raw);
+      li = pc.end_line;
+    }
     if (s == ")" || sv_starts_with(s, "interpolation =") || s.find('=') == std::string_view::npos) {
       continue;
     }
@@ -3239,42 +3406,21 @@ std::string SaveToString(const freeusd::sdf::Layer& layer) {
         os << pad << "    instanceable = " << value_to_usda(pv_inst) << "\n";
       }
       if (meta_variant_sets) {
-        os << pad << "    variantSets = {\n";
-        for (const std::string& set_nm : variant_set_names) {
-          os << pad << "        ";
-          if (bare_custom_dict_key_emit(set_nm)) {
-            os << set_nm;
-          } else {
-            os << escape_string(set_nm);
-          }
-          os << " = {\n";
-          for (const std::string& vnm : layer.ListPrimVariantNames(p, set_nm)) {
-            os << pad << "            ";
-            if (bare_custom_dict_key_emit(vnm)) {
-              os << vnm;
-            } else {
-              os << escape_string(vnm);
-            }
-            os << " = {},\n";
-          }
-          os << pad << "        },\n";
+        os << pad << "    prepend variantSets = [";
+        for (std::size_t i = 0; i < variant_set_names.size(); ++i) {
+          os << (i ? ", " : "") << escape_string(variant_set_names[i]);
         }
-        os << pad << "    }\n";
+        os << "]\n";
       }
       if (meta_variant_sel) {
-        os << pad << "    variantSelection = {\n";
+        os << pad << "    variants = {\n";
         for (const std::string& vs : variant_sel_sets) {
           std::string vname;
           if (!layer.GetPrimVariantSelectionEntry(p, vs, &vname)) {
             continue;
           }
-          os << pad << "        ";
-          if (bare_custom_dict_key_emit(vs)) {
-            os << vs;
-          } else {
-            os << escape_string(vs);
-          }
-          os << " = " << value_to_usda(freeusd::vt::Value::MakeString(vname)) << ",\n";
+          os << pad << "        string " << (bare_custom_dict_key_emit(vs) ? vs : escape_string(vs)) << " = "
+             << escape_string(vname) << "\n";
         }
         os << pad << "    }\n";
       }
@@ -3351,6 +3497,29 @@ std::string SaveToString(const freeusd::sdf::Layer& layer) {
       for (const auto& c : it->second) {
         self(self, c, indent + 1);
       }
+    }
+
+    for (const std::string& set_nm : variant_set_names) {
+      os << pad << "    variantSet " << escape_string(set_nm) << " = {\n";
+      for (const std::string& vnm : layer.ListPrimVariantNames(p, set_nm)) {
+        os << pad << "        " << escape_string(vnm);
+        std::string payload;
+        std::string_view body;
+        if (layer.GetPrimVariantPayload(p, set_nm, vnm, &payload)) {
+          body = payload;
+          if (body.front() == '(') {
+            const std::size_t meta_end = closing_paren_index(body, 0).value_or(body.size() - 1) + 1;
+            os << " " << body.substr(0, meta_end);
+            body = trim(body.substr(meta_end));
+          }
+        }
+        os << " {\n";
+        if (!body.empty()) {
+          os << pad << "            " << body << "\n";
+        }
+        os << pad << "        }\n";
+      }
+      os << pad << "    }\n";
     }
     os << pad << "}\n";
   };
