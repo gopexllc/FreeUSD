@@ -4026,6 +4026,12 @@ extern "C" {
         expression_utf8: *const c_char,
         variables_usda_utf8: *const c_char,
     ) -> *mut c_char;
+    fn freeusd_layer_convert_file_with_crate_version_utf8(
+        in_path_utf8: *const c_char,
+        out_path_utf8: *const c_char,
+        crate_version_utf8: *const c_char,
+    ) -> c_int;
+    fn freeusd_usdc_file_version_utf8(path_utf8: *const c_char) -> *mut c_char;
     fn freeusd_layer_convert_file_utf8(
         in_path_utf8: *const c_char,
         out_path_utf8: *const c_char,
@@ -4553,6 +4559,24 @@ pub fn convert_layer_file(in_path: &str, out_path: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `convert_layer_file` writing .usdc output at `crate_version` ("0.4.0" to "0.15.0"; "" for
+/// the default), raised when the content needs a newer version.
+pub fn convert_layer_file_at_crate_version(in_path: &str, out_path: &str, crate_version: &str) -> Result<(), String> {
+    let i = CString::new(in_path).map_err(|e| e.to_string())?;
+    let o = CString::new(out_path).map_err(|e| e.to_string())?;
+    let v = CString::new(crate_version).map_err(|e| e.to_string())?;
+    if unsafe { freeusd_layer_convert_file_with_crate_version_utf8(i.as_ptr(), o.as_ptr(), v.as_ptr()) } != 0 {
+        return Err(last_error_message().to_string());
+    }
+    Ok(())
+}
+
+/// Crate version of a .usdc file ("0.8.0"); None when it is not one.
+pub fn usdc_file_version(path: &str) -> Option<String> {
+    let p = CString::new(path).ok()?;
+    take_c_string(unsafe { freeusd_usdc_file_version_utf8(p.as_ptr()) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4646,6 +4670,12 @@ mod tests {
             .unwrap()
             .starts_with("#usda 1.0"));
         assert!(convert_layer_file(root.to_str().unwrap(), "x.txt").is_err());
+        let old = usdc.with_extension("old.usdc");
+        convert_layer_file_at_crate_version(root.to_str().unwrap(), old.to_str().unwrap(), "0.4.0").expect("0.4.0");
+        assert_eq!(usdc_file_version(old.to_str().unwrap()).as_deref(), Some("0.4.0"));
+        assert_eq!(usdc_file_version(usdc.to_str().unwrap()).as_deref(), Some("0.8.0"));
+        assert!(convert_layer_file_at_crate_version(root.to_str().unwrap(), old.to_str().unwrap(), "0.3.0").is_err());
+        let _ = std::fs::remove_file(old);
         let _ = std::fs::remove_file(usdc);
         let _ = std::fs::remove_file(usda);
     }

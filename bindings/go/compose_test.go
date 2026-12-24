@@ -65,6 +65,16 @@ func TestComposedStageQueriesAndConvert(t *testing.T) {
 	if ConvertLayerFile(root, filepath.Join(tmp, "x.txt")) == nil {
 		t.Error("bad extension accepted")
 	}
+	old := filepath.Join(tmp, "old.usdc")
+	if err := ConvertLayerFileAtCrateVersion(root, old, "0.4.0"); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := UsdcFileVersion(old); err != nil || v != "0.4.0" {
+		t.Errorf("UsdcFileVersion = %q %v", v, err)
+	}
+	if ConvertLayerFileAtCrateVersion(root, old, "0.3.0") == nil {
+		t.Error("crate version 0.3.0 accepted")
+	}
 }
 
 func TestComposedStageSchema(t *testing.T) {

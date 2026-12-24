@@ -827,7 +827,11 @@ PYBIND11_MODULE(_native, m) {
     compose.attr("SCHEMA_REGISTRY_VERSION") = fc::SchemaRegistry::SourceVersion();
     compose.def(
         "convert_layer_file",
-        [](const std::string& in, const std::string& out) {
+        [](const std::string& in, const std::string& out, const std::string& crate_version) {
+          freeusd::usdc::WriteOptions wopts;
+          if (!crate_version.empty() && !freeusd::usdc::ParseCrateVersion(crate_version, &wopts.version)) {
+            throw std::invalid_argument("bad crate version '" + crate_version + "'");
+          }
           auto ends = [&](const std::string& e) {
             return out.size() >= e.size() && out.compare(out.size() - e.size(), e.size(), e) == 0;
           };
@@ -837,14 +841,26 @@ PYBIND11_MODULE(_native, m) {
           auto layer = cache.Open(in, "", &err);
           if (!layer) throw std::runtime_error(err.empty() ? "cannot read layer" : err);
           if (ends(".usdc")) {
-            if (!freeusd::usdc::WriteCrateFile(layer->Data(), out, &err)) throw std::runtime_error(err);
+            if (!freeusd::usdc::WriteCrateFile(layer->Data(), out, &err, wopts)) throw std::runtime_error(err);
           } else {
             std::ofstream f(out, std::ios::binary);
             f << freeusd::usdc::ExportToUsda(layer->Data());
             if (!f) throw std::runtime_error("cannot write " + out);
           }
         },
-        py::arg("in_path"), py::arg("out_path"));
+        py::arg("in_path"), py::arg("out_path"), py::arg("crate_version") = "",
+        "Convert a layer by extension; crate_version (\"0.4.0\" to \"0.15.0\") picks the lowest .usdc version.");
+    compose.def(
+        "usdc_file_version",
+        [](const std::string& path) -> py::object {
+          std::ifstream f(path, std::ios::binary);
+          char head[11] = {0};
+          if (!f.read(head, sizeof head) || std::string(head, 8) != "PXR-USDC") return py::none();
+          return py::str(std::to_string(static_cast<unsigned char>(head[8])) + "." +
+                         std::to_string(static_cast<unsigned char>(head[9])) + "." +
+                         std::to_string(static_cast<unsigned char>(head[10])));
+        },
+        py::arg("path"), "Crate version of a .usdc file (\"0.8.0\"), or None when it is not one.");
   }
 
   {

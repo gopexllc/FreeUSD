@@ -7,11 +7,14 @@
 //   freeusd_usdcdump --usda file.usdc   convert to USDA text
 //   freeusd_usdcdump --from-usda in.usda out.usdc   parse USDA and write a crate
 //   freeusd_usdcdump --compare a b   compare two layers (.usda or .usdc) spec by spec
+//   --write-version 0.4.0 before --rewrite or --from-usda writes that crate version or the
+//   lowest newer one the content needs
 
 #include <cmath>
 #include <cstdio>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #include "freeusd/usdc/reader.hpp"
 #include "freeusd/usdc/usdaExport.hpp"
@@ -173,11 +176,22 @@ bool LoadAny(const std::string& path, freeusd::usdc::CrateDocument* doc) {
 }
 
 int main(int argc, char** argv) {
+  freeusd::usdc::WriteOptions wopts;
+  std::vector<char*> args(argv, argv + argc);
+  if (args.size() >= 3 && std::string(args[1]) == "--write-version") {
+    if (!freeusd::usdc::ParseCrateVersion(args[2], &wopts.version)) {
+      std::fprintf(stderr, "bad crate version '%s'\n", args[2]);
+      return 2;
+    }
+    args.erase(args.begin() + 1, args.begin() + 3);
+  }
+  argc = static_cast<int>(args.size());
+  argv = args.data();
   if (argc == 4 && std::string(argv[1]) == "--from-usda") {
     freeusd::usdc::CrateDocument doc;
     std::string err;
     if (!LoadAny(argv[2], &doc)) return 1;
-    if (!freeusd::usdc::WriteCrateFile(doc, argv[3], &err)) {
+    if (!freeusd::usdc::WriteCrateFile(doc, argv[3], &err, wopts)) {
       std::fprintf(stderr, "%s\n", err.c_str());
       return 1;
     }
@@ -197,7 +211,7 @@ int main(int argc, char** argv) {
   if (argc == 4 && std::string(argv[1]) == "--rewrite") {
     freeusd::usdc::CrateDocument doc;
     std::string err;
-    if (!freeusd::usdc::ReadCrateFile(argv[2], &doc, &err) || !freeusd::usdc::WriteCrateFile(doc, argv[3], &err)) {
+    if (!freeusd::usdc::ReadCrateFile(argv[2], &doc, &err) || !freeusd::usdc::WriteCrateFile(doc, argv[3], &err, wopts)) {
       std::fprintf(stderr, "%s\n", err.c_str());
       return 1;
     }

@@ -491,8 +491,19 @@ class Reader {
       return Fail(std::string("value type ") + ValueTypeName(out->type) + " cannot be an array");
     }
     std::uint64_t count = 0;
-    if (!Count(pos, &count)) return false;
-    pos += 8;
+    if (version_less(doc_->version, CrateVersion{0, 7, 0})) {
+      // Before 0.7.0 array sizes are 32 bit, and before 0.5.0 a 32 bit rank (always 1) precedes
+      // the size.
+      if (version_less(doc_->version, CrateVersion{0, 5, 0})) pos += 4;
+      std::uint32_t c32 = 0;
+      if (!Read(pos, &c32)) return false;
+      if (c32 > limits_.max_elements) return Fail("element count exceeds limit");
+      count = c32;
+      pos += 4;
+    } else {
+      if (!Count(pos, &count)) return false;
+      pos += 8;
+    }
     const auto n = static_cast<std::size_t>(count);
     // Arrays shorter than 16 elements are stored uncompressed even when flagged compressed
     // (OpenUSD writes and reads them that way).
@@ -570,8 +581,10 @@ class Reader {
 
   bool DecodeReference(std::uint64_t* pos, bool with_custom_data, Reference* r, int depth) {
     std::uint32_t asset = 0, prim = 0;
-    if (!Read(*pos, &asset) || !Read(*pos + 4, &prim) || !Read(*pos + 8, &r->layer_offset.offset) ||
-        !Read(*pos + 16, &r->layer_offset.scale)) {
+    // Payloads gained a layer offset in 0.8.0; before that a payload is only asset and prim path.
+    const bool offset = with_custom_data || !version_less(doc_->version, CrateVersion{0, 8, 0});
+    if (!Read(*pos, &asset) || !Read(*pos + 4, &prim)) return false;
+    if (offset && (!Read(*pos + 8, &r->layer_offset.offset) || !Read(*pos + 16, &r->layer_offset.scale))) {
       return false;
     }
     if (!String(asset, &r->asset_path)) return false;
@@ -580,7 +593,7 @@ class Reader {
     } else {
       return Fail("reference prim path index out of range");
     }
-    *pos += 24;
+    *pos += offset ? 24 : 8;
     if (with_custom_data) {
       r->custom_data = std::make_shared<Dictionary>();
       if (!DecodeDictionary(pos, r->custom_data.get(), depth)) return false;

@@ -5,6 +5,7 @@
 // built in make_document(). Set FREEUSD_REGENERATE_FIXTURES=1 to rewrite it after an intended
 // writer change; otherwise the test requires byte-identical output (stable writer).
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -420,16 +421,59 @@ void test_round_trip_and_fixture() {
   }
 }
 
+// Older crate versions: 32 bit array sizes before 0.7.0, a rank before 0.5.0, no compressed
+// arrays before 0.5.0 (integers) and 0.6.0 (floating point), plain payload values before 0.8.0.
+void test_old_versions() {
+  CrateDocument doc = make_document();
+  // Drop what needs a newer version than 0.7.0.
+  for (auto& s : doc.specs) {
+    s.fields.erase(std::remove_if(s.fields.begin(), s.fields.end(),
+                                  [](const Field& f) {
+                                    CrateDocument one;
+                                    Spec s;
+                                    s.path = "/";
+                                    s.form = SpecForm::Layer;
+                                    s.fields.push_back(f);
+                                    one.specs.push_back(s);
+                                    return RequiredWriteVersion(one, kMinWriteVersion).minor > 7;
+                                  }),
+                   s.fields.end());
+  }
+  std::vector<std::int64_t> many;
+  for (int i = 0; i < 40; ++i) many.push_back(i * 3 - 50);
+  attr(doc, "/World", "manyInts", "int[]", ints(ValueType::Int, many, true));
+  attr(doc, "/World", "manyFloats", "float[]", reals(ValueType::Float, std::vector<double>(40, 0.5), true));
+  for (const char* text : {"0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0"}) {
+    WriteOptions o;
+    CHECK(ParseCrateVersion(text, &o.version));
+    std::vector<std::uint8_t> bytes;
+    std::string err;
+    CHECK(WriteCrate(doc, &bytes, &err, o));
+    CHECK(bytes.size() > 11 && bytes[9] == o.version.minor);
+    CrateDocument back;
+    CHECK(ReadCrate(bytes.data(), bytes.size(), &back, &err));
+    CHECK(same_document(doc, back));
+  }
+  WriteOptions bad;
+  bad.version = CrateVersion{0, 3, 0};
+  std::vector<std::uint8_t> bytes;
+  std::string err;
+  CHECK(!WriteCrate(doc, &bytes, &err, bad));
+  CrateVersion v;
+  CHECK(ParseCrateVersion("0.10", &v) && v.minor == 10 && v.patch == 0);
+  CHECK(!ParseCrateVersion("0..1", &v) && !ParseCrateVersion("x", &v) && !ParseCrateVersion("0.256.0", &v));
+}
+
 void test_rejects() {
   std::string err;
   CrateDocument doc;
   const std::uint8_t not_crate[] = {'#', 'u', 's', 'd', 'a'};
   CHECK(!ReadCrate(not_crate, sizeof(not_crate), &doc, &err));
   CHECK(!LooksLikeCrate(not_crate, sizeof(not_crate)));
-  // Version outside 0.7.0 - 0.12.0.
+  // Version outside 0.4.0 - 0.15.0 (OpenUSD reads nothing older than 0.4.0 either).
   std::vector<std::uint8_t> old(88, 0);
   std::memcpy(old.data(), "PXR-USDC", 8);
-  old[9] = 4;
+  old[9] = 3;
   CHECK(!ReadCrate(old.data(), old.size(), &doc, &err));
   CHECK(err.find("unsupported crate version") != std::string::npos);
   // The writer refuses malformed values.
@@ -450,6 +494,7 @@ int main() {
   test_integers();
   test_round_trip_and_fixture();
   test_rejects();
+  test_old_versions();
   if (g_failures) {
     std::fprintf(stderr, "%d check(s) failed\n", g_failures);
     return 1;

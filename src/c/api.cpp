@@ -5201,8 +5201,35 @@ char* freeusd_schema_registry_json_utf8(void) {
 }
 
 int freeusd_layer_convert_file_utf8(const char* in_path_utf8, const char* out_path_utf8) {
+  return freeusd_layer_convert_file_with_crate_version_utf8(in_path_utf8, out_path_utf8, nullptr);
+}
+
+char* freeusd_usdc_file_version_utf8(const char* path_utf8) {
+  if (!path_utf8 || !*path_utf8) {
+    set_error("freeusd_usdc_file_version_utf8: empty path");
+    return nullptr;
+  }
+  std::FILE* f = std::fopen(path_utf8, "rb");
+  unsigned char head[16] = {0};
+  const std::size_t n = f ? std::fread(head, 1, sizeof head, f) : 0;
+  if (f) std::fclose(f);
+  if (n < 11 || std::memcmp(head, "PXR-USDC", 8) != 0) {
+    set_error(std::string("not a .usdc file: ") + path_utf8);
+    return nullptr;
+  }
+  clear_error();
+  return dup_cstr(std::to_string(head[8]) + "." + std::to_string(head[9]) + "." + std::to_string(head[10]));
+}
+
+int freeusd_layer_convert_file_with_crate_version_utf8(const char* in_path_utf8, const char* out_path_utf8,
+                                                       const char* crate_version_utf8) {
   if (!in_path_utf8 || !out_path_utf8 || !*in_path_utf8 || !*out_path_utf8) {
     set_error("freeusd_layer_convert_file_utf8: empty path");
+    return FREEUSD_ERR_INVALID_ARGUMENT;
+  }
+  freeusd::usdc::WriteOptions wopts;
+  if (crate_version_utf8 && *crate_version_utf8 && !freeusd::usdc::ParseCrateVersion(crate_version_utf8, &wopts.version)) {
+    set_error(std::string("bad crate version '") + crate_version_utf8 + "'");
     return FREEUSD_ERR_INVALID_ARGUMENT;
   }
   try {
@@ -5223,7 +5250,7 @@ int freeusd_layer_convert_file_utf8(const char* in_path_utf8, const char* out_pa
       return FREEUSD_ERR_PARSE;
     }
     if (ends(".usdc")) {
-      if (!freeusd::usdc::WriteCrateFile(layer->Data(), out, &err)) {
+      if (!freeusd::usdc::WriteCrateFile(layer->Data(), out, &err, wopts)) {
         set_error(err);
         return FREEUSD_ERR_INTERNAL;
       }
