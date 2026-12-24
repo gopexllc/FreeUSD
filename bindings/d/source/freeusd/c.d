@@ -367,6 +367,9 @@ char* freeusd_composed_stage_skinned_json_utf8(const(FreeusdComposedStage)* stag
 char* freeusd_composed_stage_skinned_points_json_utf8(const(FreeusdComposedStage)* stage, const(char)* prim_path_utf8,
     double time);
 char* freeusd_composed_stage_skel_json_utf8(const(FreeusdComposedStage)* stage, const(char)* times_utf8);
+int freeusd_layer_convert_file_with_crate_version_utf8(const(char)* in_path_utf8, const(char)* out_path_utf8,
+    const(char)* crate_version_utf8);
+char* freeusd_usdc_file_version_utf8(const(char)* path_utf8);
 int freeusd_layer_convert_file_utf8(const(char)* in_path_utf8, const(char)* out_path_utf8);
 int freeusd_ar_is_package_relative_path_utf8(const(char)* path_utf8);
 char* freeusd_ar_join_package_relative_path_utf8(const(char)* package_utf8, const(char)* packaged_utf8);

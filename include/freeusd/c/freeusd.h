@@ -1545,6 +1545,20 @@ FREEUSD_C_API char* freeusd_schema_registry_json_utf8(void);
 FREEUSD_C_API int freeusd_layer_convert_file_utf8(const char* in_path_utf8, const char* out_path_utf8);
 
 /**
+ * Like @ref freeusd_layer_convert_file_utf8, writing .usdc output at crate version
+ * @p crate_version_utf8 ("0.4.0" to "0.15.0"; NULL or empty for the default 0.8.0). The version is
+ * raised when the layer holds values that need a newer one.
+ */
+FREEUSD_C_API int freeusd_layer_convert_file_with_crate_version_utf8(const char* in_path_utf8, const char* out_path_utf8,
+                                                                     const char* crate_version_utf8);
+
+/**
+ * Crate version of a .usdc file ("0.8.0"), or NULL when the file is not a crate file. Free with
+ * @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_usdc_file_version_utf8(const char* path_utf8);
+
+/**
  * Load a layer file into @p layer: .usda, .usdc, a .usdz package (its root layer), or a
  * package-relative path such as "pkg.usdz[inner/layer.usda]" (packages may be nested).
  */

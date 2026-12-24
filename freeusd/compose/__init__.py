@@ -9,6 +9,7 @@ _compose = importlib.import_module("freeusd._native").compose
 ComposedStage = _compose.ComposedStage
 StageEditor = _compose.StageEditor
 convert_layer_file = _compose.convert_layer_file
+usdc_file_version = _compose.usdc_file_version
 SCHEMA_REGISTRY_VERSION: str = _compose.SCHEMA_REGISTRY_VERSION
 
 
@@ -46,6 +47,7 @@ __all__ = [
     "SCHEMA_REGISTRY_VERSION",
     "StageEditor",
     "convert_layer_file",
+    "usdc_file_version",
     "evaluate_spline",
     "evaluate_variable_expression",
     "schema_registry",

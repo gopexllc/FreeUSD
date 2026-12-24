@@ -3022,6 +3022,32 @@ func ConvertLayerFile(inPath, outPath string) error {
 	return nil
 }
 
+// ConvertLayerFileAtCrateVersion is ConvertLayerFile writing .usdc output at the given crate
+// version ("0.4.0" to "0.15.0"; "" for the default), raised when the content needs a newer one.
+func ConvertLayerFileAtCrateVersion(inPath, outPath, crateVersion string) error {
+	ci := C.CString(inPath)
+	defer C.free(unsafe.Pointer(ci))
+	co := C.CString(outPath)
+	defer C.free(unsafe.Pointer(co))
+	cv := C.CString(crateVersion)
+	defer C.free(unsafe.Pointer(cv))
+	if C.freeusd_layer_convert_file_with_crate_version_utf8(ci, co, cv) != 0 {
+		return lastError()
+	}
+	return nil
+}
+
+// UsdcFileVersion returns the crate version of a .usdc file ("0.8.0").
+func UsdcFileVersion(path string) (string, error) {
+	cp := C.CString(path)
+	defer C.free(unsafe.Pointer(cp))
+	out, ok := takeCString(C.freeusd_usdc_file_version_utf8(cp))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
 func lastError() error {
 	msg := LastErrorMessage()
 	if msg == "" {

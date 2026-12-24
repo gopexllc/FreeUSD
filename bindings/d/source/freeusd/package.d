@@ -923,8 +923,15 @@ string schemaRegistryJson() {
 }
 
 /// Convert .usda/.usdc/.usdz input to .usda or .usdc output (chosen by extension).
-void convertLayerFile(string inPath, string outPath) {
-    check(freeusd_layer_convert_file_utf8(inPath.toStringz, outPath.toStringz), "layer_convert_file");
+void convertLayerFile(string inPath, string outPath, string crateVersion = "") {
+    check(freeusd_layer_convert_file_with_crate_version_utf8(inPath.toStringz, outPath.toStringz,
+        crateVersion.toStringz), "layer_convert_file");
+}
+
+/// Crate version of a .usdc file ("0.8.0"); null when it is not one.
+string usdcFileVersion(string path) {
+    auto p = freeusd_usdc_file_version_utf8(path.toStringz);
+    return p is null ? null : takeOwnedCString(p);
 }
 
 /// Evaluate a variable expression against variables given as a USDA dictionary (may be empty).
@@ -1154,6 +1161,15 @@ unittest {
         assert(!net.materialSource("/Looks/Mat", "volume", "", shader, output));
         assert(net.coordSysBindingsJson("/World/Child").startsWith(`[["uv:binding"`));
         assert(net.shadeNetworkJson().canFind(`"materials"`));
+    }
+    {
+        import std.file : tempDir, remove;
+        import std.path : buildPath;
+        auto old = buildPath(tempDir, "freeusd_d_old.usdc");
+        convertLayerFile("../../tests/fixtures/compose/lux.usda", old, "0.4.0");
+        assert(usdcFileVersion(old) == "0.4.0");
+        assert(usdcFileVersion("../../tests/fixtures/compose/lux.usda") is null);
+        remove(old);
     }
     {
         auto lux = ComposedStage.open("../../tests/fixtures/compose/lux.usda");
