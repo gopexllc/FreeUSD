@@ -75,6 +75,10 @@ int main() {
     return 1;
   }
   if (CheckStage(*stage)) return 1;
+  // Type names authored inside a variant, or across the variant's reference (a stage opened from
+  // a file reads them from the composition engine; in-memory layers keep variant bodies as text).
+  CHECK(stage->ResolvePrimKind(kFlakes).GetText() == "Shader");
+  CHECK(stage->ResolvePrimKind(Path::FromString("/Car/Wing")).GetText() == "Scope");
 
   auto layer = Layer::NewAnonymous(path);
   CHECK(freeusd::io::usda::LoadFromFile(path, layer).ok);
@@ -129,6 +133,18 @@ int main() {
   CHECK(cyclic);
   CHECK(Lists(*cyclic, Path::FromString("/Self/Child")));
   CHECK(Lists(*cyclic, Path::FromString("/Inherits/Child/Leaf")));
+
+  // Reference parameters spread over lines and half quaternions load (the importer reads them).
+  auto params = Layer::NewAnonymous("params.usda");
+  CHECK(freeusd::io::usda::LoadFromString("#usda 1.0\ndef \"P\" (\n    references = @./asset.usda@</T> (\n"
+                                          "        offset = 1\n    )\n)\n{\n    quath q = (0.7071, 0, 0.7071, 0)\n}\n",
+                                          params)
+            .ok);
+  {
+    const auto refs = params->ListPrimReferences(Path::FromString("/P"));
+    CHECK(refs.size() == 1 && refs[0].asset_path == "./asset.usda" && refs[0].prim_path &&
+          refs[0].prim_path->GetText() == "/T");
+  }
 
   // Malformed blocks fail with the line they are on.
   if (CheckRejected("variantSet \"v\" = {\n  \"a\" {", 4)) return 1;

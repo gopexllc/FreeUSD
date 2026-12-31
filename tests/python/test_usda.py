@@ -320,13 +320,14 @@ def "P"
     assert io.load_from_string(src, layer).ok
     p = Path.from_string("/P")
     tg = layer.get_relationship_targets(p, Token("ordered"))
-    assert [t.text() for t in tg] == ["/Front", "/A", "/B"]
+    # As in OpenUSD, a list-op statement after the explicit one replaces the explicit list.
+    assert [t.text() for t in tg] == ["/Front", "/B"]
 
     out = io.save_to_string(layer)
     layer2 = Layer.new_anonymous("ops2")
     assert io.load_from_string(out, layer2).ok
     tg2 = layer2.get_relationship_targets(p, Token("ordered"))
-    assert [t.text() for t in tg2] == ["/Front", "/A", "/B"]
+    assert [t.text() for t in tg2] == ["/Front", "/B"]
 
 
 def test_layer_append_relationship_targets_api() -> None:
@@ -353,7 +354,8 @@ def "Prim"
     assert io.load_from_string(src, layer).ok
     p = Path.from_string("/Prim")
     tg = layer.get_relationship_targets(p, Token("mates"))
-    assert [t.text() for t in tg] == ["/M1", "/M3"]
+    # As in OpenUSD, the delete statement replaces the explicit list, so nothing is left here.
+    assert [t.text() for t in tg] == []
 
 
 def test_layer_delete_relationship_targets_api() -> None:
@@ -425,9 +427,9 @@ def "WithArcs"
     assert len(spe) == 2
     assert spe[0].text() == "/BasePrim" and spe[1].text() == "/BasePrim"
     pays = layer.list_payloads(p)
-    assert len(pays) == 2
+    # As in OpenUSD, "prepend payload" replaces the explicit payload list authored before it.
+    assert len(pays) == 1
     assert "@./overlay.usda@" in pays[0]
-    assert "geom.usda" in pays[1]
 
     out = io.save_to_string(layer)
     layer2 = Layer.new_anonymous("arcs2")

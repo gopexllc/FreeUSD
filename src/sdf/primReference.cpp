@@ -22,6 +22,19 @@ bool PrimReference::ParseAuthored(std::string_view text, PrimReference* out) {
   }
   *out = PrimReference{};
   text = trim_sv(text);
+  // A trailing parameter block, e.g. "(offset = 1; scale = 2)" or one spread over lines, is not
+  // kept in this model (layer offsets are only composed by freeusd::compose); drop it.
+  if (!text.empty() && text.back() == ')') {
+    int depth = 0;
+    for (std::size_t i = text.size(); i-- > 0;) {
+      if (text[i] == ')') {
+        ++depth;
+      } else if (text[i] == '(' && --depth == 0) {
+        text = trim_sv(text.substr(0, i));
+        break;
+      }
+    }
+  }
   if (text.empty()) {
     return false;
   }
