@@ -470,7 +470,7 @@ freeusd::vt::Value parse_value(std::string_view t, ParseResult* err, std::size_t
         }
         return freeusd::vt::Value::MakeMatrix4dArray(std::move(mats));
       }
-      if (elem_type == "quatf") {
+      if (elem_type == "quatf" || elem_type == "quath") {  // half quaternions are kept as float
         std::vector<freeusd::gf::Quatf> qs;
         qs.reserve(pieces.size());
         for (std::string_view piece : pieces) {
@@ -601,7 +601,7 @@ freeusd::vt::Value parse_value(std::string_view t, ParseResult* err, std::size_t
     const std::string inner_str{inner_sv};
     const std::string type_l = sdf_type.empty() ? std::string{} : ascii_lower(sdf_type);
 
-    if (type_l == "quatf") {
+    if (type_l == "quatf" || type_l == "quath") {
       float a{};
       float b{};
       float c{};
@@ -713,12 +713,17 @@ freeusd::vt::Value parse_value(std::string_view t, ParseResult* err, std::size_t
   const std::string tstr{t};
   const std::string type_l_scalar = sdf_type.empty() ? std::string{} : ascii_lower(sdf_type);
   const bool want_float_scalar = (type_l_scalar == "float" || type_l_scalar == "half");
+  // `double x = 10` is a double like `double x = 10.0` (OpenUSD writes whole doubles without ".0").
+  const bool want_double_scalar = (type_l_scalar == "double" || type_l_scalar == "timecode");
   char* endi = nullptr;
   errno = 0;
   const long long vi = std::strtoll(tstr.c_str(), &endi, 10);
   if (endi == tstr.c_str() + tstr.size() && errno == 0) {
     if (want_float_scalar) {
       return freeusd::vt::Value::MakeFloat(static_cast<float>(static_cast<double>(vi)));
+    }
+    if (want_double_scalar) {
+      return freeusd::vt::Value::MakeDouble(static_cast<double>(vi));
     }
     if (vi > 2147483647LL || vi < -2147483648LL) {
       return freeusd::vt::Value::MakeInt64(static_cast<std::int64_t>(vi));
@@ -2784,7 +2789,8 @@ std::size_t find_body_and_layer_header(std::vector<std::string>* lines_ref,
 
 }  // namespace
 
-ParseResult LoadFromString(std::string_view text, const std::shared_ptr<freeusd::sdf::Layer>& layer) {
+namespace {
+ParseResult LoadFromStringLegacy(std::string_view text, const std::shared_ptr<freeusd::sdf::Layer>& layer) {
   ParseResult r;
   r.ok = true;
   if (!layer) {
@@ -3193,6 +3199,26 @@ ParseResult LoadFromString(std::string_view text, const std::shared_ptr<freeusd:
   }
   r.ok = true;
   return r;
+}
+
+}  // namespace
+
+ParseResult LoadFromString(std::string_view text, const std::shared_ptr<freeusd::sdf::Layer>& layer) {
+  // The spec-driven importer is the grammar reader: it parses the full USDA 1.0 grammar into a
+  // crate document, which is written back as canonical text that the layer builder reads. Text
+  // the importer rejects (older FreeUSD-only syntax, snippets) still goes through the legacy
+  // reader, and so does canonical text the layer model cannot hold yet.
+  if (layer) {
+    freeusd::usdc::CrateDocument doc;
+    freeusd::usdc::UsdaImportError import_error;
+    if (freeusd::usdc::ImportUsda(text, &doc, &import_error)) {
+      ParseResult r = LoadFromStringLegacy(freeusd::usdc::ExportToUsda(doc), layer);
+      if (r.ok) {
+        return r;
+      }
+    }
+  }
+  return LoadFromStringLegacy(text, layer);
 }
 
 std::string SaveToString(const freeusd::sdf::Layer& layer) {
@@ -3608,7 +3634,7 @@ ParseResult LoadFromBytes(std::string bytes, const std::shared_ptr<freeusd::sdf:
       r.message = "USDC decode error: " + err;
       return r;
     }
-    return LoadFromString(freeusd::usdc::ExportToUsda(doc), layer);
+    return LoadFromStringLegacy(freeusd::usdc::ExportToUsda(doc), layer);
   }
   return LoadFromString(bytes, layer);
 }

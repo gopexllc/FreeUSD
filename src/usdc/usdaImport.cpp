@@ -1320,6 +1320,9 @@ class Parser {
     if (kind == Block::Layer) {
       if (key == "subLayers") return SubLayers(spec);
       if (key == "relocates") return Relocates(spec, "layerRelocates");
+      // The root prim order is spelled "reorder rootPrims" in USDA; a "primOrder" entry here is
+      // older FreeUSD layer text (a path list) that this reader must not mistake for that field.
+      if (key == "primOrder") return FailAt(key_pos, "'primOrder' is not layer metadata; use 'reorder rootPrims'");
     }
     if (kind == Block::Prim || kind == Block::Variant) {
       if (key == "references") return ApplyListOp(spec, "references", ValueType::ReferenceListOp, list_op);
@@ -1565,9 +1568,10 @@ class Parser {
     AddChild(&doc_->specs[index_[prim]], "variantSetChildren", set);
     const std::string set_path = prim + "{" + set + "=}";
     GetSpec(set_path, SpecForm::VariantSet);
-    for (;;) {
+    for (bool first = true;; first = false) {
       Seps();
-      if (Eat('}')) return true;
+      // OpenUSD's grammar needs at least one variant in a variantSet block.
+      if (!first && Eat('}')) return true;
       std::string variant;
       const std::size_t vat = p_;
       if (!StringLit(&variant)) return false;

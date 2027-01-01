@@ -1375,7 +1375,27 @@ bool Stage::HasPrimPayloads(const freeusd::sdf::Path& prim_path) const {
   return !ReadPrimPayloads(prim_path).empty();
 }
 
+namespace {
+
+// The prim's kind, or else its type name, from the composition engine ("" when neither is set).
+std::string EnginePrimKind(const freeusd::compose::ComposedStage& engine, const std::string& path) {
+  freeusd::usdc::Value v;
+  if (engine.ResolveField(path, "kind", &v) && !v.strings.empty() && !v.strings[0].empty()) return v.strings[0];
+  if (engine.ResolveField(path, "typeName", &v) && !v.strings.empty()) return v.strings[0];
+  return {};
+}
+
+}  // namespace
+
 freeusd::tf::Token Stage::ResolvePrimKind(const freeusd::sdf::Path& prim_path) const {
+  if (const auto* engine = Engine()) {
+    // The engine composes every arc, variants included (prims that only exist inside a variant
+    // or below a reference a variant adds keep their type).
+    if (engine->GetPrim(prim_path.GetString())) {
+      const std::string k = EnginePrimKind(*engine, prim_path.GetString());
+      if (!k.empty()) return freeusd::tf::Token{k};
+    }
+  }
   const freeusd::sdf::Path authored = map_composed_to_authored_path(compose_, prim_path);
   if (map_authored_to_composed_path(compose_, authored) != prim_path) {
     return {};
@@ -1412,6 +1432,9 @@ freeusd::tf::Token Stage::ResolvePrimKind(const freeusd::sdf::Path& prim_path) c
 }
 
 bool Stage::ResolveHasPrimKind(const freeusd::sdf::Path& prim_path) const {
+  if (const auto* engine = Engine()) {
+    if (engine->GetPrim(prim_path.GetString()) && !EnginePrimKind(*engine, prim_path.GetString()).empty()) return true;
+  }
   const freeusd::sdf::Path authored = map_composed_to_authored_path(compose_, prim_path);
   if (map_authored_to_composed_path(compose_, authored) != prim_path) {
     return false;

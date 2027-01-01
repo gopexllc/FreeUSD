@@ -46,7 +46,24 @@ compares it with FreeUSD's import, then has OpenUSD read FreeUSD's own `.usdc` c
 Current result: 40 of 40 fixtures match; 18 fixtures use FreeUSD-only shorthand that both
 OpenUSD and the importer reject.
 
+## Loading layers and stages
+
+`freeusd::io::usda::LoadFromString` (and so `LoadFromFile`, `sdf::Layer` loading and
+`usd::Stage::Open`) reads text with this importer first. The crate document it builds is written
+back as canonical USDA, which the `sdf::Layer` builder then reads. Text goes to the older subset
+reader only when:
+
+- the importer rejects it (older FreeUSD-only syntax such as unquoted token values, path-valued
+  `primOrder` layer metadata, or snippets that are not whole layers), or
+- the `sdf::Layer` model cannot hold the canonical form yet (attribute connection list ops and
+  spline values; the composition engine in `freeusd::compose` reads both).
+
+Error messages and line numbers come from the older reader in both fallback cases, so they still
+point at the original text.
+
 ## Not yet done
 
-- Spline bodies (`.spline = {...}`) are parsed into spline values (see [splines.md](splines.md)).
-- `sdf::Layer` and `usd::Stage` still load text through the older subset parser.
+- Spline bodies (`.spline = {...}`) are parsed into spline values (see [splines.md](splines.md)),
+  but `sdf::Layer` does not store them.
+- `sdf::Layer` keeps variant bodies as text and drops reference layer offsets; the composition
+  engine has the full data.

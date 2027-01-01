@@ -382,6 +382,10 @@ class Exporter {
     if (v.list_op) return ListOpLines(name, v, depth);
     if (name == "variantSelection") return "variants = " + value_text(v, depth);
     if (name == "payload" && v.type == ValueType::Payload) return "payload = " + value_text(v, depth);
+    // Metadata booleans are written as words, as OpenUSD does (attribute values stay 0 / 1).
+    if (v.type == ValueType::Bool && !v.is_array && v.ints.size() == 1) {
+      return MetadataName(name) + " = " + (v.ints[0] ? "true" : "false");
+    }
     return MetadataName(name) + " = " + value_text(v, depth);
   }
 
