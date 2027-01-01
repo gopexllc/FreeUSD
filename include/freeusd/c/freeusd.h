@@ -1419,6 +1419,18 @@ FREEUSD_C_API int freeusd_composed_stage_collision_enabled_utf8(const FreeusdCom
  */
 FREEUSD_C_API char* freeusd_composed_stage_lux_physics_json_utf8(const FreeusdComposedStage* stage);
 
+/**
+ * Render spec of every RenderSettings prim as JSON: {"stageSettings", "specs": {path: {
+ * "includedPurposes", "materialBindingPurposes", "namespacedSettings", "products", "renderVars"}}}.
+ * @p namespaces_csv_utf8 lists the extra-setting namespaces ("ri,arnold"); empty or NULL returns
+ * every namespaced attribute the prim's schema does not define. Free with @ref freeusd_string_free.
+ */
+FREEUSD_C_API char* freeusd_composed_stage_render_settings_json_utf8(const FreeusdComposedStage* stage,
+                                                                     const char* namespaces_csv_utf8);
+
+/** The root layer's renderSettingsPrimPath metadata ("" when unset). Free with @ref freeusd_string_free. */
+FREEUSD_C_API char* freeusd_composed_stage_render_settings_path_utf8(const FreeusdComposedStage* stage);
+
 /*
  * UsdSkel evaluation (see docs/skel-evaluation.md): skeleton poses, blend shapes, linear blend
  * and dual quaternion skinning.

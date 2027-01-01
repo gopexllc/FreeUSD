@@ -18,6 +18,7 @@
 #include "freeusd/compose/edit.hpp"
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/lux.hpp"
+#include "freeusd/compose/render.hpp"
 #include "freeusd/compose/shade.hpp"
 #include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/stage.hpp"
@@ -557,6 +558,37 @@ void TestLuxPhysics() {
   Check(t.IsCollisionEnabled("/Physics/Props", "/World"), "physics: non-group paths collide");
 }
 
+void TestRender() {
+  namespace fc = freeusd::compose;
+  auto stage = Open("render.usda");
+  if (!stage) return;
+  Check(fc::StageRenderSettingsPath(*stage) == "/Render/Settings", "render: stage settings path");
+  Check(fc::ListRenderSettings(*stage) == std::vector<std::string>{"/Render/Settings"}, "render: settings prims");
+  const auto spec = fc::ComputeRenderSpec(*stage, "/Render/Settings");
+  Check(spec.products.size() == 2, "render: non-product targets are skipped");
+  Check(spec.included_purposes == std::vector<std::string>{"default"}, "render: included purposes");
+  Check(spec.material_binding_purposes == std::vector<std::string>{"full", ""}, "render: binding purpose fallback");
+  Check(spec.namespaced_settings.size() == 1 && spec.namespaced_settings[0].first == "ri:hider:maxsamples",
+        "render: custom namespaced settings");
+  if (spec.products.size() == 2) {
+    const auto& beauty = spec.products[0];
+    const auto& depth = spec.products[1];
+    Check(beauty.name == "beauty.exr" && beauty.type == "raster" && beauty.camera_path == "/Cam", "render: product basics");
+    Check(beauty.resolution[0] == 1920 && beauty.resolution[1] == 1080, "render: resolution from the settings");
+    Check(beauty.aspect_ratio_conform_policy == "cropAperture" && beauty.aperture_size[0] == 36.0f &&
+              beauty.aperture_size[1] == 20.25f,
+          "render: cropAperture");
+    Check(depth.resolution[0] == 640 && depth.aperture_size[1] == 27.0f, "render: product override and expandAperture");
+    Check(beauty.render_var_indices == std::vector<std::size_t>{0, 1} && depth.render_var_indices == std::vector<std::size_t>{1},
+          "render: shared vars are listed once");
+    Check(depth.namespaced_settings.size() == 1, "render: product extra settings");
+  }
+  Check(spec.render_vars.size() == 2 && spec.render_vars[0].source_name == "Ci" && spec.render_vars[0].data_type == "color3f" &&
+            spec.render_vars[1].data_type == "float",
+        "render: vars with fallbacks");
+  Check(fc::ComputeRenderSpec(*stage, "/Render/Settings", {"arnold"}).namespaced_settings.empty(), "render: namespace filter");
+}
+
 int main() {
   TestArcs();
   TestRelocate();
@@ -575,6 +607,7 @@ int main() {
   TestSkel();
   TestShadeNetwork();
   TestLuxPhysics();
+  TestRender();
   if (g_failures) {
     std::fprintf(stderr, "%d failure(s)\n", g_failures);
     return 1;

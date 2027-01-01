@@ -45,6 +45,7 @@ Status vocabulary matches the matrix: `implemented`, `partial`, `token-only`, `p
 | USDA | Full grammar import into the layer document model (all metadata, list ops, references with parameters, variants, relocates, reorder statements, relative paths) and export back, lossless with USDC | implemented (see [usda-import.md](usda-import.md)), including splines ([splines.md](splines.md)) |
 | USDA | `sdf::Layer` / `usd::Stage` load through the new importer instead of the legacy subset parser | done (older reader kept as fallback for FreeUSD-only syntax) |
 | USDA | Legacy subset parser gaps (reference parameters, variant-path targets, `quath` tuples, prims nested in variants) | done (resolved by the importer) |
+| USDA | Reject what OpenUSD rejects: several statements on one line, duplicate prims in one scope, empty lists on list-op statements | missing (the importer accepts these) |
 | USDC | Bootstrap and TOC as specified (version handling, section table) | implemented; reads crate 0.4.0 to 0.15.0 like OpenUSD and writes 0.4.0 to 0.15.0 on request ([usdc-crate.md](usdc-crate.md)) |
 | USDC | Spec-conformant `TOKENS` / `STRINGS` / `FIELDS` / `FIELDSETS` / `PATHS` / `SPECS` encodings, including integer and LZ4 compression | implemented |
 | USDC | Value representation: inlined values, arrays, compressed arrays, dictionaries, list ops, time samples | implemented, including spline blobs (see [splines.md](splines.md)) |
@@ -80,7 +81,7 @@ All 15 libraries now have a complete data registry (every typed and API schema w
 | `usdPhysics` | partial; collision group tables (filtered groups, invert, merge groups) match OpenUSD on 496 of 500 random scenes, the rest an OpenUSD merge-group quirk ([lights-physics.md](lights-physics.md)) | All joints, ArticulationRootAPI, DriveAPI, LimitAPI, MaterialAPI, MeshCollisionAPI, FilteredPairsAPI, CollisionGroup |
 | `usdVol` | partial | Field3DAsset, FieldBase, VolumeFieldAsset family |
 | `usdSemantics` | partial | Full labels API |
-| `usdRender` | token-only | Settings, Product, Var, Pass |
+| `usdRender` | partial; render specs (settings, products, vars, extra settings, aperture conform policies) on the composed stage match OpenUSD-built specs on 500 of 500 random scenes ([render-settings.md](render-settings.md)) | RenderPass helpers |
 | `usdMedia` | token-only | SpatialAudio, AssetPreviewsAPI |
 | `usdProc` | token-only | GenerativeProcedural |
 | `usdUI` | token-only | NodeGraphNodeAPI, Backdrop, SceneGraphPrimAPI, accessibility API |

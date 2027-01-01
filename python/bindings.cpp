@@ -14,6 +14,7 @@
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/shade.hpp"
 #include "freeusd/compose/lux.hpp"
+#include "freeusd/compose/render.hpp"
 #include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/collection.hpp"
 #include "freeusd/ar/resolvedPath.hpp"
@@ -675,6 +676,15 @@ PYBIND11_MODULE(_native, m) {
             },
             py::arg("group_a"), py::arg("group_b"))
         .def("lux_physics_json", &fc::LuxPhysicsToJson)
+        .def(
+            "render_settings_json",
+            [](const fc::ComposedStage& s, const std::vector<std::string>& namespaces) {
+              return fc::RenderSettingsToJson(s, namespaces);
+            },
+            py::arg("namespaces") = std::vector<std::string>{},
+            "Render spec of every RenderSettings prim as JSON (products, render vars, extra settings).")
+        .def("render_settings_path", &fc::StageRenderSettingsPath,
+             "The root layer's renderSettingsPrimPath metadata, or an empty string.")
         .def(
             "material_bindings_json",
             [](const fc::ComposedStage& s, const std::vector<std::string>& purposes) {
