@@ -169,6 +169,9 @@ def oracle_checks(build: str, oracle: str, seeds: int) -> list[tuple[str, str]]:
                   "--oracle-python", oracle], timeout=7200)
     rows.append(("UsdLux light links and lists, UsdPhysics collision groups",
                  last_match(r"^lux: (.*)$", out) or DID_NOT_FINISH))
+    _, out = run([sys.executable, "scripts/render_openusd_conformance.py", dump, "--seeds", "200",
+                  "--oracle-python", oracle], timeout=7200)
+    rows.append(("UsdRender settings specs", last_match(r"^render: (.*)$", out) or DID_NOT_FINISH))
     _, out = run([sys.executable, "scripts/edit_openusd_conformance.py",
                   os.path.join(os.path.dirname(dump), "freeusd_edit"), "--seeds", "200",
                   "--oracle-python", oracle], timeout=7200)

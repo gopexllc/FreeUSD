@@ -3975,6 +3975,11 @@ extern "C" {
         group_b_utf8: *const c_char,
     ) -> c_int;
     fn freeusd_composed_stage_lux_physics_json_utf8(stage: *const FreeusdComposedStage) -> *mut c_char;
+    fn freeusd_composed_stage_render_settings_json_utf8(
+        stage: *const FreeusdComposedStage,
+        namespaces_csv_utf8: *const c_char,
+    ) -> *mut c_char;
+    fn freeusd_composed_stage_render_settings_path_utf8(stage: *const FreeusdComposedStage) -> *mut c_char;
     fn freeusd_composed_stage_material_bindings_json_utf8(
         stage: *const FreeusdComposedStage,
         purposes_utf8: *const c_char,
@@ -4291,6 +4296,18 @@ impl ComposedStage {
     /// Light links, light lists and the collision group table as JSON.
     pub fn lux_physics_json(&self) -> Option<String> {
         take_c_string(unsafe { freeusd_composed_stage_lux_physics_json_utf8(self.ptr) })
+    }
+
+    /// Render spec of every RenderSettings prim as JSON; `namespaces` like "ri,arnold" picks the
+    /// extra settings ("" for every namespaced attribute the schema does not define).
+    pub fn render_settings_json(&self, namespaces: &str) -> Option<String> {
+        let n = CString::new(namespaces).ok()?;
+        take_c_string(unsafe { freeusd_composed_stage_render_settings_json_utf8(self.ptr, n.as_ptr()) })
+    }
+
+    /// The root layer's renderSettingsPrimPath metadata ("" when unset).
+    pub fn render_settings_path(&self) -> Option<String> {
+        take_c_string(unsafe { freeusd_composed_stage_render_settings_path_utf8(self.ptr) })
     }
 
     /// Bound material and binding of every prim for each comma-separated purpose, as JSON.
@@ -4739,6 +4756,14 @@ mod tests {
         assert!(stage.material_source("/Looks/Mat", "volume", "").is_none());
         assert!(stage.coord_sys_bindings_json("/World/Child").unwrap().starts_with("[[\"uv:binding\""));
         assert!(stage.shade_network_json(",ri").unwrap().contains("\"materials\""));
+    }
+
+    #[test]
+    fn render_settings() {
+        let root = fixture_path("compose/render.usda");
+        let stage = ComposedStage::open(root.to_str().unwrap(), true).expect("open");
+        assert_eq!(stage.render_settings_path().as_deref(), Some("/Render/Settings"));
+        assert!(stage.render_settings_json("ri").unwrap().contains("\"ri:foo\":\"bar\""));
     }
 
     #[test]

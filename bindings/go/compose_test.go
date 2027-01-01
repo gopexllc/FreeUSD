@@ -338,6 +338,20 @@ func TestShadeNetwork(t *testing.T) {
 	}
 }
 
+func TestRenderSettings(t *testing.T) {
+	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "render.usda"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if p, err := s.RenderSettingsPath(); err != nil || p != "/Render/Settings" {
+		t.Fatalf("settings path: %q %v", p, err)
+	}
+	if j, err := s.RenderSettingsJSON("ri"); err != nil || !strings.Contains(j, `"ri:foo":"bar"`) {
+		t.Fatalf("render json: %q %v", j, err)
+	}
+}
+
 func TestLuxPhysics(t *testing.T) {
 	s, err := OpenComposedStage(filepath.Join("..", "..", "tests", "fixtures", "compose", "lux.usda"), true)
 	if err != nil {

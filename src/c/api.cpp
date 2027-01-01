@@ -23,6 +23,7 @@
 #include "freeusd/compose/geom.hpp"
 #include "freeusd/compose/shade.hpp"
 #include "freeusd/compose/lux.hpp"
+#include "freeusd/compose/render.hpp"
 #include "freeusd/compose/skel.hpp"
 #include "freeusd/compose/variableExpression.hpp"
 #include "freeusd/io/usda.hpp"
@@ -5766,6 +5767,47 @@ int freeusd_composed_stage_collision_enabled_utf8(const FreeusdComposedStage* st
   } catch (const std::exception& e) {
     set_error(e.what());
     return -1;
+  }
+}
+
+char* freeusd_composed_stage_render_settings_json_utf8(const FreeusdComposedStage* stage, const char* namespaces_csv_utf8) {
+  if (!stage || !stage->inner) {
+    set_error("freeusd_composed_stage_render_settings_json_utf8: null stage");
+    return nullptr;
+  }
+  try {
+    std::vector<std::string> ns;
+    std::string cur;
+    for (const char* c = namespaces_csv_utf8 ? namespaces_csv_utf8 : "";; ++c) {
+      if (*c == ',' || *c == '\0') {
+        if (!cur.empty()) ns.push_back(cur);
+        cur.clear();
+        if (*c == '\0') break;
+      } else {
+        cur += *c;
+      }
+    }
+    auto out = freeusd::compose::RenderSettingsToJson(*stage->inner, ns);
+    clear_error();
+    return dup_cstr(out);
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
+  }
+}
+
+char* freeusd_composed_stage_render_settings_path_utf8(const FreeusdComposedStage* stage) {
+  if (!stage || !stage->inner) {
+    set_error("freeusd_composed_stage_render_settings_path_utf8: null stage");
+    return nullptr;
+  }
+  try {
+    auto out = freeusd::compose::StageRenderSettingsPath(*stage->inner);
+    clear_error();
+    return dup_cstr(out);
+  } catch (const std::exception& e) {
+    set_error(e.what());
+    return nullptr;
   }
 }
 

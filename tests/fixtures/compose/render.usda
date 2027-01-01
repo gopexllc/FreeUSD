@@ -1,0 +1,45 @@
+#usda 1.0
+# Render settings, products and vars (expected values in tests follow docs/render-settings.md).
+(
+    renderSettingsPrimPath = "/Render/Settings"
+)
+def Camera "Cam"
+{
+    float horizontalAperture = 36
+    float verticalAperture = 24
+}
+def Scope "Render"
+{
+    def RenderSettings "Settings"
+    {
+        rel camera = </Cam>
+        uniform int2 resolution = (1920, 1080)
+        rel products = [</Render/Beauty>, </Render/Depth>, </Cam>]
+        uniform token[] includedPurposes = ["default"]
+        custom int ri:hider:maxsamples = 64
+    }
+    def RenderProduct "Beauty"
+    {
+        uniform token productName = "beauty.exr"
+        rel orderedVars = [</Render/Vars/Color>, </Render/Vars/Alpha>]
+        uniform token aspectRatioConformPolicy = "cropAperture"
+    }
+    def RenderProduct "Depth"
+    {
+        uniform int2 resolution = (640, 480)
+        rel orderedVars = [</Render/Vars/Alpha>]
+        custom string ri:foo = "bar"
+    }
+    def Scope "Vars"
+    {
+        def RenderVar "Color"
+        {
+            uniform string sourceName = "Ci"
+        }
+        def RenderVar "Alpha"
+        {
+            uniform token dataType = "float"
+            uniform string sourceName = "a"
+        }
+    }
+}

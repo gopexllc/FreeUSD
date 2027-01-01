@@ -798,6 +798,17 @@ final class ComposedStage {
         return takeOwnedCString(freeusd_composed_stage_lux_physics_json_utf8(handle));
     }
 
+    /// Render spec of every RenderSettings prim as JSON; namespaces like "ri,arnold" pick the
+    /// extra settings ("" for every namespaced attribute the schema does not define).
+    string renderSettingsJson(string namespaces = "") {
+        return takeOwnedCString(freeusd_composed_stage_render_settings_json_utf8(handle, namespaces.toStringz));
+    }
+
+    /// The root layer's renderSettingsPrimPath metadata ("" when unset).
+    string renderSettingsPath() {
+        return takeOwnedCString(freeusd_composed_stage_render_settings_path_utf8(handle));
+    }
+
     string materialBindingsJson(string purposes = "allPurpose,full,preview") {
         return takeOwnedCString(freeusd_composed_stage_material_bindings_json_utf8(handle, purposes.toStringz));
     }
@@ -1170,6 +1181,11 @@ unittest {
         assert(usdcFileVersion(old) == "0.4.0");
         assert(usdcFileVersion("../../tests/fixtures/compose/lux.usda") is null);
         remove(old);
+    }
+    {
+        auto render = ComposedStage.open("../../tests/fixtures/compose/render.usda");
+        assert(render.renderSettingsPath() == "/Render/Settings");
+        assert(render.renderSettingsJson("ri").canFind(`"ri:foo":"bar"`));
     }
     {
         auto lux = ComposedStage.open("../../tests/fixtures/compose/lux.usda");

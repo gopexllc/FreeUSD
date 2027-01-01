@@ -2665,6 +2665,28 @@ func (s *ComposedStage) IsCollisionEnabled(groupA, groupB string) (bool, error) 
 	return r == 1, nil
 }
 
+// RenderSettingsJSON returns the render spec of every RenderSettings prim as JSON. namespaces
+// like "ri,arnold" picks the extra settings ("" for every namespaced attribute the schema does
+// not define).
+func (s *ComposedStage) RenderSettingsJSON(namespaces string) (string, error) {
+	cn := C.CString(namespaces)
+	defer C.free(unsafe.Pointer(cn))
+	out, ok := takeCString(C.freeusd_composed_stage_render_settings_json_utf8(s.p, cn))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
+// RenderSettingsPath returns the root layer's renderSettingsPrimPath metadata ("" when unset).
+func (s *ComposedStage) RenderSettingsPath() (string, error) {
+	out, ok := takeCString(C.freeusd_composed_stage_render_settings_path_utf8(s.p))
+	if !ok {
+		return "", lastError()
+	}
+	return out, nil
+}
+
 // LuxPhysicsJSON returns light links, light lists and the collision group table as JSON.
 func (s *ComposedStage) LuxPhysicsJSON() (string, error) {
 	out, ok := takeCString(C.freeusd_composed_stage_lux_physics_json_utf8(s.p))
