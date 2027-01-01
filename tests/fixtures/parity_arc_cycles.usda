@@ -1,0 +1,113 @@
+#usda 1.0
+(
+)
+
+# Arcs that lead back to the prim, its descendants or its ancestors. Each one is ignored; the rest of the prim composes.
+
+def "ToChild" (
+    prepend inherits = </ToChild/Child>
+)
+{
+    def "Child"
+    {
+        def "Leaf"
+        {
+        }
+    }
+}
+
+def "ToParent"
+{
+    def "Child" (
+        prepend specializes = </ToParent>
+    )
+    {
+    }
+}
+
+def "GrowA" (
+    prepend inherits = </GrowB/C>
+)
+{
+    def "D"
+    {
+    }
+}
+
+def "GrowB" (
+    prepend inherits = </GrowA/D>
+)
+{
+    def "C"
+    {
+    }
+}
+
+def "Up"
+{
+    def "Child" (
+        prepend inherits = </UpClass>
+    )
+    {
+    }
+}
+
+def "UpClass" (
+    prepend inherits = </Up>
+)
+{
+    double fromClass = 4
+}
+
+def "FileSelf" (
+    prepend references = @./parity_arc_cycles.usda@</FileSelf>
+)
+{
+    def "Child"
+    {
+    }
+}
+
+def "FileGrow" (
+    prepend references = @./parity_arc_cycles.usda@</FileGrow/Child>
+)
+{
+    def "Child"
+    {
+        double fromChild = 5
+    }
+}
+
+# Not cycles: the same arc is followed twice, for different prims.
+
+def "Shared" (
+    prepend inherits = </Base>
+)
+{
+    double d = 7
+
+    def "Other"
+    {
+    }
+}
+
+def "Base"
+{
+    def "Part" (
+        prepend inherits = </Shared/Other>
+    )
+    {
+        double own = 1
+    }
+
+    def "Other"
+    {
+        double fromOther = 2
+    }
+}
+
+def "Uses" (
+    prepend inherits = </Shared>
+)
+{
+}

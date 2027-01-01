@@ -2,9 +2,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -515,8 +517,142 @@ struct ActiveQueryGuard {
   }
 };
 
+/// Arcs being followed by the composed queries running on this thread, outermost first.
+///
+/// Composed queries recurse along arcs: a query for `site + suffix` continues at `target + suffix`, possibly on another
+/// stage. When a prim's arcs lead back to the prim itself, to one of its descendants or to one of its ancestors, that
+/// recursion never ends: the path grows on every round, or every round opens the referenced file as a new stage, so a
+/// set of active paths alone cannot detect it. Such an arc is a composition cycle and is ignored, as in OpenUSD.
+struct ArcFrame {
+  const char* query = nullptr;  ///< Which query follows the arc; different queries do not see each other's frames.
+  const freeusd::usd::Stage* stage = nullptr;
+  std::string site;    ///< Prim that authors the arc.
+  std::string suffix;  ///< Rest of the queried path below `site`, empty or starting with '/'.
+  bool connection = false;
+};
+
+std::vector<ArcFrame>& arc_frames() {
+  static thread_local std::vector<ArcFrame> frames;
+  return frames;
+}
+
+std::string root_layer_identifier(const freeusd::usd::Stage& stage) {
+  const std::shared_ptr<freeusd::sdf::Layer> root = stage.GetRootLayerPtr();
+  return root ? root->GetIdentifier() : std::string{};
+}
+
+/// Pushes a frame while alive. Tests false, and pushes nothing, when following the arc would close a cycle.
+class ArcScope {
+ public:
+  /// The arc authored on \p site, an ancestor of or the same as the queried prim \p path, to \p target.
+  ArcScope(const char* query, const freeusd::usd::Stage& stage, const freeusd::sdf::Path& site,
+           const freeusd::sdf::Path& path, const freeusd::usd::Stage& target_stage, const freeusd::sdf::Path& target) {
+    std::string suffix = path.GetString().substr(site.GetString().size());
+    ArcFrame frame{query, &stage, site.GetString(), std::move(suffix)};
+    const std::string reached = (target.IsAbsoluteRootPath() ? std::string{} : target.GetString()) + frame.suffix;
+    if (!closes_cycle(frame, target_stage, reached)) {
+      push(std::move(frame));
+    }
+  }
+
+  /// A query that moves on to the connected attribute \p property. The path below the arcs followed so far no longer
+  /// applies from here on, so only the connection itself is checked.
+  ArcScope(const char* query, const freeusd::usd::Stage& stage, const std::string& property) {
+    ArcFrame frame{query, &stage, property, {}, true};
+    const std::vector<ArcFrame>& frames = arc_frames();
+    const freeusd::usd::Stage* outermost = outermost_stage(query, stage);
+    for (const ArcFrame& f : frames) {
+      if (std::strcmp(f.query, query) == 0 && f.connection && f.site == property && same_stack(f, stage, outermost)) {
+        return;
+      }
+    }
+    push(std::move(frame));
+  }
+
+  ~ArcScope() {
+    if (pushed_) {
+      arc_frames().pop_back();
+    }
+  }
+  ArcScope(const ArcScope&) = delete;
+  ArcScope& operator=(const ArcScope&) = delete;
+
+  explicit operator bool() const { return pushed_; }
+
+ private:
+  void push(ArcFrame frame) {
+    arc_frames().push_back(std::move(frame));
+    pushed_ = true;
+  }
+
+  static const freeusd::usd::Stage* outermost_stage(const char* query, const freeusd::usd::Stage& fallback) {
+    for (const ArcFrame& f : arc_frames()) {
+      if (std::strcmp(f.query, query) == 0) {
+        return f.stage;
+      }
+    }
+    return &fallback;
+  }
+
+  /// Referenced files are opened as a new stage each time, so they compare by file. The stage the query started on is
+  /// not the same layer stack as a reference to its own root file, which OpenUSD also lets compose once.
+  static bool same_stack(const ArcFrame& f, const freeusd::usd::Stage& stage, const freeusd::usd::Stage* outermost) {
+    if (f.stage == &stage) {
+      return true;
+    }
+    if (f.stage == outermost || &stage == outermost) {
+      return false;
+    }
+    const std::string id = root_layer_identifier(stage);
+    return !id.empty() && root_layer_identifier(*f.stage) == id;
+  }
+
+  static bool same_or_nested(const std::string& a, const std::string& b) {
+    const std::string& outer = a.size() <= b.size() ? a : b;
+    const std::string& inner = a.size() <= b.size() ? b : a;
+    return inner.compare(0, outer.size(), outer) == 0 && (inner.size() == outer.size() || inner[outer.size()] == '/');
+  }
+
+  /// Walks back over the arcs followed so far. While the end of the queried path that an earlier frame started with is
+  /// still untouched, that frame's site now composes from `reached` without that end; if that is the site itself, a
+  /// descendant or an ancestor of it, the arc closes a cycle.
+  static bool closes_cycle(const ArcFrame& arc, const freeusd::usd::Stage& target_stage, const std::string& reached) {
+    const std::vector<ArcFrame>& frames = arc_frames();
+    const freeusd::usd::Stage* outermost = outermost_stage(arc.query, *arc.stage);
+    std::size_t untouched = arc.suffix.size();
+    const auto check = [&](const ArcFrame& f) {
+      if (f.suffix.size() > untouched) {
+        return false;  // an arc below this site was followed since; a shorter path composes here
+      }
+      untouched = f.suffix.size();
+      if (reached.size() < untouched || reached.compare(reached.size() - untouched, untouched, f.suffix) != 0) {
+        return false;
+      }
+      return f.site.rfind("/__VariantRoot", 0) != 0 && same_stack(f, target_stage, outermost) &&
+             same_or_nested(reached.substr(0, reached.size() - untouched), f.site);
+    };
+    if (check(arc)) {
+      return true;
+    }
+    for (auto f = frames.rbegin(); f != frames.rend(); ++f) {
+      if (std::strcmp(f->query, arc.query) != 0) {
+        continue;
+      }
+      if (f->connection) {
+        break;
+      }
+      if (check(*f)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool pushed_ = false;
+};
+
 bool visit_composition_arc_prim_paths(
-    const freeusd::usd::Stage& self, const std::vector<std::shared_ptr<freeusd::sdf::Layer>>& compose,
+    const char* query, const freeusd::usd::Stage& self, const std::vector<std::shared_ptr<freeusd::sdf::Layer>>& compose,
     const freeusd::sdf::Path& authored,
     const std::function<bool(const freeusd::usd::Stage& stage, const freeusd::sdf::Path& prim_path)>& visitor) {
   if (!visitor) {
@@ -524,7 +660,7 @@ bool visit_composition_arc_prim_paths(
   }
   static thread_local std::unordered_set<std::string> active_queries;
   const std::string active_key =
-      std::to_string(reinterpret_cast<std::uintptr_t>(&self)) + "|primMetaArc|" + authored.GetString();
+      std::to_string(reinterpret_cast<std::uintptr_t>(&self)) + "|primMetaArc|" + query + "|" + authored.GetString();
   if (!active_queries.insert(active_key).second) {
     return false;
   }
@@ -541,10 +677,12 @@ bool visit_composition_arc_prim_paths(
           if (!target_stage) {
             continue;
           }
-          if (!map_subtree_query_path(authored, ancestor, reference_target_root(*target_stage, ref), &mapped_query)) {
+          const freeusd::sdf::Path target_root = reference_target_root(*target_stage, ref);
+          if (!map_subtree_query_path(authored, ancestor, target_root, &mapped_query)) {
             continue;
           }
-          if (visitor(*target_stage, mapped_query)) {
+          const ArcScope arc(query, self, ancestor, authored, *target_stage, target_root);
+          if (arc && visitor(*target_stage, mapped_query)) {
             return true;
           }
         }
@@ -556,7 +694,8 @@ bool visit_composition_arc_prim_paths(
             continue;
           }
           const freeusd::sdf::Path mapped_composed = map_authored_to_composed_path(compose, mapped_query);
-          if (visitor(self, mapped_composed)) {
+          const ArcScope arc(query, self, ancestor, authored, self, target_root);
+          if (arc && visitor(self, mapped_composed)) {
             return true;
           }
         }
@@ -814,6 +953,10 @@ bool Stage::ReadFieldAtEvaluatedTime(const freeusd::sdf::Path& prim_path, const 
         return false;
       }
       ActiveQueryGuard active_guard{&active_queries, active_key};
+      std::optional<ArcScope> connection;
+      if (hops > 0 && !connection.emplace("field", *this, step)) {
+        return false;
+      }
       const freeusd::sdf::Path variant_root = freeusd::sdf::Path::FromString("/__VariantRoot");
       freeusd::sdf::Path arc_query = cur_prim;
       {
@@ -834,11 +977,13 @@ bool Stage::ReadFieldAtEvaluatedTime(const freeusd::sdf::Path& prim_path, const 
               if (!target_stage) {
                 continue;
               }
-              if (!map_subtree_query_path(arc_query, ancestor, reference_target_root(*target_stage, ref), &mapped_query)) {
+              const freeusd::sdf::Path target_root = reference_target_root(*target_stage, ref);
+              if (!map_subtree_query_path(arc_query, ancestor, target_root, &mapped_query)) {
                 continue;
               }
               freeusd::vt::Value tmp;
-              if (target_stage->ReadFieldAtEvaluatedTime(mapped_query, cur_name, time, &tmp)) {
+              const ArcScope arc("field", *this, ancestor, arc_query, *target_stage, target_root);
+              if (arc && target_stage->ReadFieldAtEvaluatedTime(mapped_query, cur_name, time, &tmp)) {
                 *out = std::move(tmp);
                 return true;
               }
@@ -851,7 +996,8 @@ bool Stage::ReadFieldAtEvaluatedTime(const freeusd::sdf::Path& prim_path, const 
                 continue;
               }
               freeusd::vt::Value tmp;
-              if (ReadFieldAtEvaluatedTime(map_authored_to_composed_path(compose_, mapped_query), cur_name, time, &tmp)) {
+              const ArcScope arc("field", *this, ancestor, arc_query, *this, target_root);
+              if (arc && ReadFieldAtEvaluatedTime(map_authored_to_composed_path(compose_, mapped_query), cur_name, time, &tmp)) {
                 *out = std::move(tmp);
                 return true;
               }
@@ -872,7 +1018,8 @@ bool Stage::ReadFieldAtEvaluatedTime(const freeusd::sdf::Path& prim_path, const 
               continue;
             }
             freeusd::vt::Value tmp;
-            if (variant_stage->ReadFieldAtEvaluatedTime(mapped_query, cur_name, time, &tmp)) {
+            const ArcScope arc("field", *this, ancestor, arc_query, *variant_stage, variant_root);
+            if (arc && variant_stage->ReadFieldAtEvaluatedTime(mapped_query, cur_name, time, &tmp)) {
               *out = std::move(tmp);
               return true;
             }
@@ -1000,17 +1147,26 @@ bool Stage::PrimPathInUse(const freeusd::sdf::Path& path) const {
           continue;
         }
         std::shared_ptr<Stage> variant_stage = build_variant_stage_from_payload(*layer, payload_body);
-        if (variant_stage && variant_stage->PrimPathInUse(mapped_query)) {
+        if (!variant_stage) {
+          continue;
+        }
+        const ArcScope arc("prim", *this, ancestor, authored, *variant_stage, variant_root);
+        if (arc && variant_stage->PrimPathInUse(mapped_query)) {
           return true;
         }
       }
       const auto try_reference_list = [&](const std::vector<freeusd::sdf::PrimReference>& refs) -> bool {
         for (const freeusd::sdf::PrimReference& ref : refs) {
           std::shared_ptr<Stage> target_stage = open_asset_stage_from_reference(*layer, compose_, ref);
-          if (!target_stage || !map_subtree_query_path(authored, ancestor, reference_target_root(*target_stage, ref), &mapped_query)) {
+          if (!target_stage) {
             continue;
           }
-          if (target_stage->PrimPathInUse(mapped_query)) {
+          const freeusd::sdf::Path target_root = reference_target_root(*target_stage, ref);
+          if (!map_subtree_query_path(authored, ancestor, target_root, &mapped_query)) {
+            continue;
+          }
+          const ArcScope arc("prim", *this, ancestor, authored, *target_stage, target_root);
+          if (arc && target_stage->PrimPathInUse(mapped_query)) {
             return true;
           }
         }
@@ -1024,7 +1180,8 @@ bool Stage::PrimPathInUse(const freeusd::sdf::Path& path) const {
           if (!map_subtree_query_path(authored, ancestor, target_root, &mapped_query)) {
             continue;
           }
-          if (PrimPathInUse(map_authored_to_composed_path(compose_, mapped_query))) {
+          const ArcScope arc("prim", *this, ancestor, authored, *this, target_root);
+          if (arc && PrimPathInUse(map_authored_to_composed_path(compose_, mapped_query))) {
             return true;
           }
         }
@@ -1084,7 +1241,8 @@ bool Stage::ReadRelationship(const freeusd::sdf::Path& prim_path, const freeusd:
           continue;
         }
         std::vector<freeusd::sdf::Path> part;
-        if (variant_stage->ReadRelationship(mapped_query, rel_name, &part)) {
+        const ArcScope arc("relationship", *this, ancestor, authored, *variant_stage, variant_root);
+        if (arc && variant_stage->ReadRelationship(mapped_query, rel_name, &part)) {
           out_targets->insert(out_targets->end(), part.begin(), part.end());
           any = true;
         }
@@ -1092,11 +1250,16 @@ bool Stage::ReadRelationship(const freeusd::sdf::Path& prim_path, const freeusd:
       const auto pull_reference_targets = [&](const std::vector<freeusd::sdf::PrimReference>& refs) {
         for (const freeusd::sdf::PrimReference& ref : refs) {
           std::shared_ptr<Stage> target_stage = open_asset_stage_from_reference(*layer, compose_, ref);
-          if (!target_stage || !map_subtree_query_path(authored, ancestor, reference_target_root(*target_stage, ref), &mapped_query)) {
+          if (!target_stage) {
+            continue;
+          }
+          const freeusd::sdf::Path target_root = reference_target_root(*target_stage, ref);
+          if (!map_subtree_query_path(authored, ancestor, target_root, &mapped_query)) {
             continue;
           }
           std::vector<freeusd::sdf::Path> part;
-          if (target_stage->ReadRelationship(mapped_query, rel_name, &part)) {
+          const ArcScope arc("relationship", *this, ancestor, authored, *target_stage, target_root);
+          if (arc && target_stage->ReadRelationship(mapped_query, rel_name, &part)) {
             out_targets->insert(out_targets->end(), part.begin(), part.end());
             any = true;
           }
@@ -1110,7 +1273,8 @@ bool Stage::ReadRelationship(const freeusd::sdf::Path& prim_path, const freeusd:
             continue;
           }
           std::vector<freeusd::sdf::Path> part;
-          if (ReadRelationship(map_authored_to_composed_path(compose_, mapped_query), rel_name, &part)) {
+          const ArcScope arc("relationship", *this, ancestor, authored, *this, target_root);
+          if (arc && ReadRelationship(map_authored_to_composed_path(compose_, mapped_query), rel_name, &part)) {
             out_targets->insert(out_targets->end(), part.begin(), part.end());
             any = true;
           }
@@ -1256,7 +1420,7 @@ freeusd::tf::Token Stage::ResolvePrimKind(const freeusd::sdf::Path& prim_path) c
     }
   }
   freeusd::tf::Token arc_kind;
-  visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  visit_composition_arc_prim_paths("ResolvePrimKind", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     const freeusd::tf::Token k = stage.ResolvePrimKind(p);
     if (!k.IsEmpty()) {
       arc_kind = k;
@@ -1294,7 +1458,7 @@ bool Stage::ResolveHasPrimKind(const freeusd::sdf::Path& prim_path) const {
       }
     }
   }
-  return visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  return visit_composition_arc_prim_paths("ResolveHasPrimKind", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     return stage.ResolveHasPrimKind(p);
   });
 }
@@ -1354,7 +1518,7 @@ bool Stage::ResolvePrimActive(const freeusd::sdf::Path& prim_path) const {
     }
   }
   bool arc_active = true;
-  if (visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  if (visit_composition_arc_prim_paths("ResolvePrimActive", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
         if (stage.ResolveHasPrimActiveOpinion(p)) {
           arc_active = stage.ResolvePrimActive(p);
           return true;
@@ -1376,7 +1540,7 @@ bool Stage::ResolveHasPrimActiveOpinion(const freeusd::sdf::Path& prim_path) con
       return true;
     }
   }
-  return visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  return visit_composition_arc_prim_paths("ResolvePrimActive", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     return stage.ResolveHasPrimActiveOpinion(p);
   });
 }
@@ -1406,7 +1570,8 @@ bool Stage::VisitInternalArcMappedPrimPaths(
             continue;
           }
           const freeusd::sdf::Path mapped_composed = map_authored_to_composed_path(compose_, mapped_query);
-          if (visitor(mapped_composed)) {
+          const ArcScope arc("specifier", *this, ancestor, authored, *this, target_root);
+          if (arc && visitor(mapped_composed)) {
             return true;
           }
         }
@@ -1436,7 +1601,7 @@ bool Stage::GetComposedPrimCustomData(const freeusd::sdf::Path& prim_path, const
     }
   }
   freeusd::vt::Value tmp;
-  const bool found = visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  const bool found = visit_composition_arc_prim_paths("GetComposedPrimCustomData", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     return stage.GetComposedPrimCustomData(p, key, &tmp);
   });
   if (found) {
@@ -1458,7 +1623,7 @@ bool Stage::PrimCustomDataKeyInAnyLayer(const freeusd::sdf::Path& prim_path, con
       return true;
     }
   }
-  return visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  return visit_composition_arc_prim_paths("PrimCustomDataKeyInAnyLayer", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     return stage.PrimCustomDataKeyInAnyLayer(p, key);
   });
 }
@@ -1477,7 +1642,7 @@ std::vector<std::string> Stage::ListComposedPrimCustomDataKeys(const freeusd::sd
       keys.insert(k);
     }
   }
-  visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  visit_composition_arc_prim_paths("ListComposedPrimCustomDataKeys", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     for (const std::string& k : stage.ListComposedPrimCustomDataKeys(p)) {
       keys.insert(k);
     }
@@ -1538,7 +1703,7 @@ bool Stage::GetComposedPrimVariantSelection(const freeusd::sdf::Path& prim_path,
     }
   }
   std::string tmp;
-  const bool found = visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  const bool found = visit_composition_arc_prim_paths("GetComposedPrimVariantSelection", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     return stage.GetComposedPrimVariantSelection(p, variantSet, &tmp);
   });
   if (found) {
@@ -1561,7 +1726,7 @@ bool Stage::PrimVariantSelectionSetInAnyLayer(const freeusd::sdf::Path& prim_pat
       return true;
     }
   }
-  return visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  return visit_composition_arc_prim_paths("PrimVariantSelectionSetInAnyLayer", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     return stage.PrimVariantSelectionSetInAnyLayer(p, variantSet);
   });
 }
@@ -1580,7 +1745,7 @@ std::vector<std::string> Stage::ListComposedPrimVariantSelectionSets(const freeu
       keys.insert(k);
     }
   }
-  visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  visit_composition_arc_prim_paths("ListComposedPrimVariantSelectionSets", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     for (const std::string& k : stage.ListComposedPrimVariantSelectionSets(p)) {
       keys.insert(k);
     }
@@ -1603,7 +1768,7 @@ std::vector<std::string> Stage::ListComposedPrimVariantSetNames(const freeusd::s
       names.insert(n);
     }
   }
-  visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  visit_composition_arc_prim_paths("ListComposedPrimVariantSetNames", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     for (const std::string& n : stage.ListComposedPrimVariantSetNames(p)) {
       names.insert(n);
     }
@@ -1626,7 +1791,7 @@ bool Stage::PrimVariantSetDeclaredInAnyLayer(const freeusd::sdf::Path& prim_path
       return true;
     }
   }
-  return visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  return visit_composition_arc_prim_paths("PrimVariantSetDeclaredInAnyLayer", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     return stage.PrimVariantSetDeclaredInAnyLayer(p, variantSetName);
   });
 }
@@ -1646,7 +1811,7 @@ std::vector<std::string> Stage::GetComposedPrimVariantNames(const freeusd::sdf::
     }
   }
   std::vector<std::string> arc_names;
-  visit_composition_arc_prim_paths(*this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
+  visit_composition_arc_prim_paths("GetComposedPrimVariantNames", *this, compose_, authored, [&](const Stage& stage, const freeusd::sdf::Path& p) {
     arc_names = stage.GetComposedPrimVariantNames(p, variantSetName);
     return !arc_names.empty();
   });
@@ -1693,6 +1858,10 @@ std::vector<std::string> Stage::ListComposedFieldNames(const freeusd::sdf::Path&
         if (!variant_stage) {
           continue;
         }
+        const ArcScope arc("fields", *this, ancestor, authored, *variant_stage, variant_root);
+        if (!arc) {
+          continue;
+        }
         for (const std::string& k : variant_stage->ListComposedFieldNames(mapped_query)) {
           keys.insert(k);
         }
@@ -1700,7 +1869,15 @@ std::vector<std::string> Stage::ListComposedFieldNames(const freeusd::sdf::Path&
       const auto pull_reference_fields = [&](const std::vector<freeusd::sdf::PrimReference>& refs) {
         for (const freeusd::sdf::PrimReference& ref : refs) {
           std::shared_ptr<Stage> target_stage = open_asset_stage_from_reference(*layer, compose_, ref);
-          if (!target_stage || !map_subtree_query_path(authored, ancestor, reference_target_root(*target_stage, ref), &mapped_query)) {
+          if (!target_stage) {
+            continue;
+          }
+          const freeusd::sdf::Path target_root = reference_target_root(*target_stage, ref);
+          if (!map_subtree_query_path(authored, ancestor, target_root, &mapped_query)) {
+            continue;
+          }
+          const ArcScope arc("fields", *this, ancestor, authored, *target_stage, target_root);
+          if (!arc) {
             continue;
           }
           for (const std::string& k : target_stage->ListComposedFieldNames(mapped_query)) {
@@ -1713,6 +1890,10 @@ std::vector<std::string> Stage::ListComposedFieldNames(const freeusd::sdf::Path&
       const auto pull_internal_fields = [&](const std::vector<freeusd::sdf::Path>& targets) {
         for (const freeusd::sdf::Path& target_root : targets) {
           if (!map_subtree_query_path(authored, ancestor, target_root, &mapped_query)) {
+            continue;
+          }
+          const ArcScope arc("fields", *this, ancestor, authored, *this, target_root);
+          if (!arc) {
             continue;
           }
           for (const std::string& k : ListComposedFieldNames(map_authored_to_composed_path(compose_, mapped_query))) {
@@ -2064,6 +2245,10 @@ std::vector<Prim> Stage::GetChildren(const freeusd::sdf::Path& primPath) const {
           if (!variant_stage) {
             continue;
           }
+          const ArcScope arc("children", *this, ancestor, authored_parent, *variant_stage, variant_root);
+          if (!arc) {
+            continue;
+          }
           for (const Prim& child : variant_stage->GetChildren(mapped_parent)) {
             freeusd::sdf::Path mapped_back;
             if (map_subtree_query_path(child.GetPath(), mapped_parent, authored_parent, &mapped_back)) {
@@ -2074,17 +2259,17 @@ std::vector<Prim> Stage::GetChildren(const freeusd::sdf::Path& primPath) const {
         const auto pull_reference_children = [&](const std::vector<freeusd::sdf::PrimReference>& refs) {
           for (const freeusd::sdf::PrimReference& ref : refs) {
             std::shared_ptr<Stage> target_stage = open_asset_stage_from_reference(*layer, compose_, ref);
-            if (!target_stage || !map_subtree_query_path(authored_parent, ancestor, reference_target_root(*target_stage, ref), &mapped_parent)) {
+            if (!target_stage) {
               continue;
             }
-            // Every reference opens its own stage, so a file that references itself is caught here by layer and path.
-            static thread_local std::unordered_set<std::string> active_targets;
-            const std::string target_key =
-                target_stage->compose_.front()->GetIdentifier() + "|" + mapped_parent.GetString();
-            if (!active_targets.insert(target_key).second) {
+            const freeusd::sdf::Path target_root = reference_target_root(*target_stage, ref);
+            if (!map_subtree_query_path(authored_parent, ancestor, target_root, &mapped_parent)) {
               continue;
             }
-            ActiveQueryGuard target_guard{&active_targets, target_key};
+            const ArcScope arc("children", *this, ancestor, authored_parent, *target_stage, target_root);
+            if (!arc) {
+              continue;
+            }
             for (const Prim& child : target_stage->GetChildren(mapped_parent)) {
               freeusd::sdf::Path mapped_back;
               if (map_subtree_query_path(child.GetPath(), mapped_parent, authored_parent, &mapped_back)) {
@@ -2097,11 +2282,11 @@ std::vector<Prim> Stage::GetChildren(const freeusd::sdf::Path& primPath) const {
         pull_reference_children(layer->ListPrimPayloads(ancestor));
         const auto pull_internal_children = [&](const std::vector<freeusd::sdf::Path>& targets) {
           for (const freeusd::sdf::Path& target_root : targets) {
-            freeusd::sdf::Path unused;
-            if (map_subtree_query_path(target_root, ancestor, ancestor, &unused)) {
-              continue;  // a prim that inherits from itself or its own descendant would nest forever
-            }
             if (!map_subtree_query_path(authored_parent, ancestor, target_root, &mapped_parent)) {
+              continue;
+            }
+            const ArcScope arc("children", *this, ancestor, authored_parent, *this, target_root);
+            if (!arc) {
               continue;
             }
             for (const Prim& child : GetChildren(map_authored_to_composed_path(compose_, mapped_parent))) {

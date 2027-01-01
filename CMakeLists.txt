@@ -61,6 +61,10 @@ if(FREEUSD_BUILD_TESTS)
   target_link_libraries(freeusd_usda_variant_blocks_test PRIVATE freeusd::io freeusd::usd)
   target_compile_definitions(
     freeusd_usda_variant_blocks_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
+  add_executable(freeusd_usd_arc_cycles_test tests/usd_arc_cycles_test.cpp)
+  target_link_libraries(freeusd_usd_arc_cycles_test PRIVATE freeusd::io freeusd::usd)
+  target_compile_definitions(
+    freeusd_usd_arc_cycles_test PRIVATE "FREEUSD_TEST_FIXTURES_DIR=\"${CMAKE_SOURCE_DIR}/tests/fixtures\"")
 
   add_executable(freeusd_parity_fixtures_test tests/parity_fixtures_test.cpp)
   target_link_libraries(freeusd_parity_fixtures_test PRIVATE freeusd::usd freeusd::usdUtils freeusd::usdGeom freeusd::usdSkel
@@ -297,6 +301,8 @@ if(FREEUSD_BUILD_TESTS)
   add_test(NAME freeusd_stage_compose_test COMMAND freeusd_stage_compose_test)
   add_test(NAME freeusd_stage_open_file_test COMMAND freeusd_stage_open_file_test)
   add_test(NAME freeusd_usda_variant_blocks_test COMMAND freeusd_usda_variant_blocks_test)
+  add_test(NAME freeusd_usd_arc_cycles_test COMMAND freeusd_usd_arc_cycles_test)
+  set_tests_properties(freeusd_usd_arc_cycles_test PROPERTIES TIMEOUT 120)
   add_test(NAME freeusd_parity_fixtures_test COMMAND freeusd_parity_fixtures_test)
   add_test(NAME freeusd_usdc_fields_test COMMAND freeusd_usdc_fields_test)
   add_test(NAME freeusd_usdc_specs_test COMMAND freeusd_usdc_specs_test)
